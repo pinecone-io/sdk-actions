@@ -1,0 +1,25 @@
+name: PR format
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  check:
+    name: PR title and description
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: pinecone-io/sdk-styleguide/actions/pr-format@fbd5a33de4598e60f958698a3b700fb20bdf732f
+        with:
+          templates: |
+            .github/pull_request_template.md
+          server-internals-pattern: >-
+            \bpinecone-db\b|(?<![\w.-])(?:pc|svc)-[a-z0-9]+(?:-[a-z0-9]+)*/[\w./:-]*|(?<![\w.-])svc-[a-z0-9]+(?:-[a-z0-9]+)*
