@@ -119,21 +119,28 @@ def compile_glob(pattern):
             out.append(re.escape(c))
             repeatable = True
         i += 1
-    return re.compile("".join(out))
+    try:
+        return re.compile("".join(out))
+    except re.error as exc:
+        raise GlobError(f"not a valid pattern: {exc}") from None
 
 
-def matches(name, patterns):
+def matches(name, patterns, path="patterns"):
     """Apply patterns in order, as GitHub does: the last one that matches decides."""
     matched = False
-    for pattern in patterns:
+    for i, pattern in enumerate(patterns):
         negated = pattern.startswith("!")
-        if compile_glob(pattern[1:] if negated else pattern).fullmatch(name):
+        try:
+            regex = compile_glob(pattern[1:] if negated else pattern)
+        except GlobError as exc:
+            raise ConfigError([(f"{path}[{i}]", str(exc))]) from None
+        if regex.fullmatch(name):
             matched = not negated
     return matched
 
 
 def branch_matches(branch, config):
-    return matches(branch, config["trigger"]["branches"])
+    return matches(branch, config["trigger"]["branches"], "trigger.branches")
 
 
 class _StrictLoader(yaml.SafeLoader):
@@ -141,9 +148,10 @@ class _StrictLoader(yaml.SafeLoader):
 
 
 def _construct_mapping(loader, node):
-    loader.flatten_mapping(node)
     seen = set()
     for key_node, _ in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            continue
         key = loader.construct_object(key_node)
         if isinstance(key, (list, dict)):
             continue
@@ -208,7 +216,7 @@ def _check(value, schema, path, errors):
         if len(value) < schema.get("minLength", 0):
             errors.append((where, "must not be empty" if schema["minLength"] == 1
                            else f"must be at least {schema['minLength']} characters"))
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
             errors.append((where, f"{_show(value)} does not match {schema['pattern']}"))
     if expected == "integer":
         if "minimum" in schema and value < schema["minimum"]:

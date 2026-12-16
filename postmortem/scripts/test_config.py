@@ -156,6 +156,15 @@ class BranchGlobs(unittest.TestCase):
         self.assertEqual(error_paths("trigger: {ignore_paths: ['+docs']}"),
                          ["trigger.ignore_paths[0]"])
 
+    def test_reversed_range_fails_with_its_path(self):
+        self.assertEqual(error_paths("trigger: {branches: [main, 'release/[9-0]']}"),
+                         ["trigger.branches[1]"])
+        self.assertEqual(error_paths("trigger: {ignore_paths: ['docs/[z-a]*']}"),
+                         ["trigger.ignore_paths[0]"])
+        with self.assertRaises(config.ConfigError) as caught:
+            config.matches("main", ["main", "[z-a]"], "trigger.branches")
+        self.assertEqual([p for p, _ in caught.exception.errors], ["trigger.branches[1]"])
+
     def test_only_negated_branches_fail(self):
         self.assertEqual(error_paths("trigger: {branches: ['!main']}"), ["trigger.branches"])
 
@@ -247,6 +256,32 @@ class WrongValues(unittest.TestCase):
         with self.assertRaises(config.ConfigError) as caught:
             config.parse_yaml("mode: live\nmode: dry-run\n")
         self.assertIn("line 2: duplicate key 'mode'", str(caught.exception))
+
+    def test_pattern_must_match_the_whole_value(self):
+        self.assertFailsAt("trigger:\n  conventional_types:\n    - |\n      fix\n",
+                           "trigger.conventional_types[0]", "does not match")
+        self.assertFailsAt("proposals: {approvers: {rotation: [\"octo-one\\n\"]}}",
+                           "proposals.approvers.rotation[0]", "does not match")
+
+    def test_merge_keys_may_be_overridden(self):
+        doc = config.parse_yaml(textwrap.dedent("""
+            proposals:
+              <<: [&short {remind_after_days: 7, expire_after_days: 10}, {expire_after_days: 12, max_open_proposals: 2}]
+              expire_after_days: 30
+            budget:
+              <<: {max_turns: 10}
+              max_turns: 20
+            """))
+        loaded = config.validate(doc)
+        self.assertEqual(loaded["proposals"]["remind_after_days"], 7)
+        self.assertEqual(loaded["proposals"]["expire_after_days"], 30)
+        self.assertEqual(loaded["proposals"]["max_open_proposals"], 2)
+        self.assertEqual(loaded["budget"]["max_turns"], 20)
+
+    def test_duplicate_explicit_key_beside_a_merge_fails(self):
+        with self.assertRaises(config.ConfigError) as caught:
+            config.parse_yaml("proposals:\n  <<: {max_open_proposals: 2}\n  remind_after_days: 7\n  remind_after_days: 8\n")
+        self.assertIn("line 4: duplicate key 'remind_after_days'", str(caught.exception))
 
     def test_malformed_yaml_fails(self):
         with self.assertRaises(config.ConfigError) as caught:
