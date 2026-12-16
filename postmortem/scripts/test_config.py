@@ -283,6 +283,16 @@ class WrongValues(unittest.TestCase):
             config.parse_yaml("proposals:\n  <<: {max_open_proposals: 2}\n  remind_after_days: 7\n  remind_after_days: 8\n")
         self.assertIn("line 4: duplicate key 'remind_after_days'", str(caught.exception))
 
+    def test_an_anchored_mapping_with_an_override_may_be_merged_again(self):
+        doc = config.parse_yaml(textwrap.dedent("""
+            x-budget: &budget
+              <<: {max_turns: 1}
+              max_turns: 2
+            budget:
+              <<: *budget
+            """))
+        self.assertEqual(doc["budget"], {"max_turns": 2})
+
     def test_duplicate_key_inside_a_merge_source_fails(self):
         for text in ("<<: {mode: live, mode: dry-run}\n",
                      "<<: [{budget: {}}, {mode: live, mode: dry-run}]\n"):

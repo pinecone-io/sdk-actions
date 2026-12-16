@@ -47,11 +47,17 @@ def load(path):
 
 
 def parse_yaml(text):
+    loader = yaml.SafeLoader(text)
     try:
-        doc = yaml.load(text, Loader=_StrictLoader)
+        node = loader.get_single_node()
+        if node is None:
+            return {}
+        _reject_duplicates(loader, node, set())
+        return loader.construct_document(node)
     except yaml.YAMLError as exc:
         raise ConfigError([(FILE, f"not valid YAML: {exc}")]) from None
-    return {} if doc is None else doc
+    finally:
+        loader.dispose()
 
 
 def validate(doc, schema=None):
@@ -143,35 +149,25 @@ def branch_matches(branch, config):
     return matches(branch, config["trigger"]["branches"], "trigger.branches")
 
 
-class _StrictLoader(yaml.SafeLoader):
-    pass
-
-
-def _construct_mapping(loader, node):
-    _reject_duplicates(loader, node)
-    return loader.construct_mapping(node)
-
-
-def _reject_duplicates(loader, node):
-    seen = set()
-    for key_node, value_node in node.value:
-        if key_node.tag == "tag:yaml.org,2002:merge":
-            # PyYAML copies an inline merge source without constructing it, so check it here.
-            sources = value_node.value if isinstance(value_node, yaml.SequenceNode) else [value_node]
-            for source in sources:
-                if isinstance(source, yaml.MappingNode):
-                    _reject_duplicates(loader, source)
-            continue
-        key = loader.construct_object(key_node)
-        if isinstance(key, (list, dict)):
-            continue
-        if key in seen:
-            line = key_node.start_mark.line + 1
-            raise ConfigError([(FILE, f"line {line}: duplicate key {key!r}")])
-        seen.add(key)
-
-
-_StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
+def _reject_duplicates(loader, node, visited):
+    """Check every mapping as written, before construction flattens merges into it."""
+    if id(node) in visited:
+        return
+    visited.add(id(node))
+    if isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            _reject_duplicates(loader, item, visited)
+    elif isinstance(node, yaml.MappingNode):
+        seen = set()
+        for key_node, value_node in node.value:
+            _reject_duplicates(loader, value_node, visited)
+            if key_node.tag == "tag:yaml.org,2002:merge" or not isinstance(key_node, yaml.ScalarNode):
+                continue
+            key = loader.construct_object(key_node)
+            if key in seen:
+                line = key_node.start_mark.line + 1
+                raise ConfigError([(FILE, f"line {line}: duplicate key {key!r}")])
+            seen.add(key)
 
 
 def _join(path, key):
