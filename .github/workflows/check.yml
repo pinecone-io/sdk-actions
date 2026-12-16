@@ -24,16 +24,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Test the public-content scan
-        run: scripts/test_check_public.sh
-
-      - name: Scan for content that must not be public
-        env:
-          DENYLIST: ${{ secrets.PUBLIC_SCAN_DENYLIST }}
-        run: |
-          set -euo pipefail
-          if [ -n "${DENYLIST}" ]; then
-            printf '%s\n' "${DENYLIST}" > "${RUNNER_TEMP}/denylist"
-            export PUBLIC_SCAN_DENYLIST="${RUNNER_TEMP}/denylist"
-          fi
-          scripts/check_public.sh
+      - uses: pinecone-io/sdk-styleguide/actions/public-scan@cb094277536f9afc2eb57a038d65d0649e60aac4
+        with:
+          denylist: ${{ vars.PUBLIC_SCAN_DENYLIST }}
