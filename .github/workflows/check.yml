@@ -27,3 +27,12 @@ jobs:
       - uses: pinecone-io/sdk-styleguide/actions/public-scan@cb094277536f9afc2eb57a038d65d0649e60aac4
         with:
           denylist: ${{ vars.PUBLIC_SCAN_DENYLIST }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Postmortem unit tests
+        run: |
+          python3 -m pip install --require-hashes -r postmortem/requirements.txt
+          python3 -m unittest discover -s postmortem -p 'test_*.py' -v
