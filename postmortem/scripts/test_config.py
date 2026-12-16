@@ -283,6 +283,13 @@ class WrongValues(unittest.TestCase):
             config.parse_yaml("proposals:\n  <<: {max_open_proposals: 2}\n  remind_after_days: 7\n  remind_after_days: 8\n")
         self.assertIn("line 4: duplicate key 'remind_after_days'", str(caught.exception))
 
+    def test_duplicate_key_inside_a_merge_source_fails(self):
+        for text in ("<<: {mode: live, mode: dry-run}\n",
+                     "<<: [{budget: {}}, {mode: live, mode: dry-run}]\n"):
+            with self.assertRaises(config.ConfigError) as caught:
+                config.parse_yaml(text)
+            self.assertIn("duplicate key 'mode'", str(caught.exception))
+
     def test_malformed_yaml_fails(self):
         with self.assertRaises(config.ConfigError) as caught:
             config.parse_yaml("mode: [live\n")

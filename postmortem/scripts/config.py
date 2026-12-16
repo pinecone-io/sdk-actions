@@ -148,9 +148,19 @@ class _StrictLoader(yaml.SafeLoader):
 
 
 def _construct_mapping(loader, node):
+    _reject_duplicates(loader, node)
+    return loader.construct_mapping(node)
+
+
+def _reject_duplicates(loader, node):
     seen = set()
-    for key_node, _ in node.value:
+    for key_node, value_node in node.value:
         if key_node.tag == "tag:yaml.org,2002:merge":
+            # PyYAML copies an inline merge source without constructing it, so check it here.
+            sources = value_node.value if isinstance(value_node, yaml.SequenceNode) else [value_node]
+            for source in sources:
+                if isinstance(source, yaml.MappingNode):
+                    _reject_duplicates(loader, source)
             continue
         key = loader.construct_object(key_node)
         if isinstance(key, (list, dict)):
@@ -159,7 +169,6 @@ def _construct_mapping(loader, node):
             line = key_node.start_mark.line + 1
             raise ConfigError([(FILE, f"line {line}: duplicate key {key!r}")])
         seen.add(key)
-    return loader.construct_mapping(node)
 
 
 _StrictLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
