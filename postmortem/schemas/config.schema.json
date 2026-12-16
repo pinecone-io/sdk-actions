@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/pinecone-io/sdk-actions/blob/main/postmortem/schemas/config.schema.json",
+  "title": "Postmortem config",
+  "description": "The adopting repo's .github/postmortem.yml. Every key is optional and takes the default shown here.",
+  "type": "object",
+  "additionalProperties": false,
+  "default": {},
+  "properties": {
+    "version": {
+      "description": "Config format version.",
+      "type": "integer",
+      "enum": [1],
+      "default": 1
+    },
+    "mode": {
+      "description": "dry-run files nothing; live files proposals as issues.",
+      "type": "string",
+      "enum": ["dry-run", "live"],
+      "default": "dry-run"
+    },
+    "trigger": {
+      "description": "Which merged PRs count as fixes worth analyzing.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "branches": {
+          "description": "Base branches to watch, as globs in GitHub's branch-filter syntax. A leading ! excludes.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["main", "release/**", "releases/**"]
+        },
+        "conventional_types": {
+          "description": "Conventional Commit types in the PR title that mark a fix.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+          "default": ["fix", "revert"]
+        },
+        "bug_labels": {
+          "description": "PR labels that mark a fix.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["bug", "regression"]
+        },
+        "linked_issue_labels": {
+          "description": "Labels on a linked issue that mark the PR as a fix.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["bug"]
+        },
+        "branch_prefixes": {
+          "description": "Head-branch prefixes that mark a fix.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["fix/", "hotfix/", "bugfix/"]
+        },
+        "title_keywords": {
+          "description": "Words in the PR title that mark a fix.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": []
+        },
+        "skip_scopes": {
+          "description": "Conventional Commit scopes that are never analyzed.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["deps", "release"]
+        },
+        "skip_authors": {
+          "description": "PR authors that are never analyzed.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["dependabot[bot]", "renovate[bot]"]
+        },
+        "ignore_paths": {
+          "description": "Path globs; a PR that changes only these is never analyzed.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["docs/**", "**/*.md", "CHANGELOG*"]
+        },
+        "skip_label": {
+          "description": "A PR with this label is never analyzed.",
+          "type": "string",
+          "minLength": 1,
+          "default": "no-postmortem"
+        }
+      }
+    },
+    "context": {
+      "description": "What the analysis reads besides the PR.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "files": {
+          "description": "Repo files given to the analysis as project conventions.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md"]
+        }
+      }
+    },
+    "verification": {
+      "description": "Checks the repo already runs, so a proposal can name where a new one belongs.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "checks": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "command"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "command": {"type": "string", "minLength": 1},
+              "config": {
+                "description": "Config files the check reads.",
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
+                "default": []
+              }
+            }
+          }
+        },
+        "ci_workflows": {
+          "description": "Workflow files that run the repo's checks.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": []
+        }
+      }
+    },
+    "prevention": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "prefer": {
+          "description": "Kinds of prevention to favor, most preferred first.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["type", "lint", "test", "ci-gate", "assertion", "convention"]
+          },
+          "default": ["type", "lint", "test"]
+        }
+      }
+    },
+    "proposals": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "promote_labels": {
+          "description": "Labels added when a proposal is promoted to work.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "default": ["postmortem", "prevention"]
+        },
+        "max_open_proposals": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 5
+        },
+        "assignee": {
+          "description": "Who is assigned a proposal, in order of preference.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "enum": ["rotation", "author", "merger"]},
+          "default": ["rotation", "author", "merger"]
+        },
+        "approvers": {
+          "description": "Who may promote or decline a proposal.",
+          "type": "object",
+          "additionalProperties": false,
+          "default": {},
+          "properties": {
+            "associations": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": ["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN", "NONE"]
+              },
+              "default": ["OWNER", "MEMBER"]
+            },
+            "min_permission": {
+              "type": "string",
+              "enum": ["read", "triage", "write", "maintain", "admin"],
+              "default": "write"
+            },
+            "rotation": {
+              "description": "GitHub logins that take turns as assignee.",
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$"},
+              "default": []
+            }
+          }
+        },
+        "remind_after_days": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 14
+        },
+        "expire_after_days": {
+          "description": "Must be greater than remind_after_days.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 21
+        },
+        "annotate_recurrences": {
+          "type": "boolean",
+          "default": true
+        },
+        "comment_on_no_lesson": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "format": {
+      "description": "The lint a rendered proposal must pass before it is filed.",
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "vale_config": {
+          "type": "string",
+          "minLength": 1,
+          "default": ".vale/issue.ini"
+        },
+        "fail_on": {
+          "type": "string",
+          "enum": ["suggestion", "warning", "error"],
+          "default": "warning"
+        },
+        "rewrite_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "properties": {
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "default": "claude-opus-5-5"
+        },
+        "effort": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "xhigh", "max"],
+          "default": "high"
+        },
+        "max_runs_per_day": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10
+        },
+        "max_turns": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 40
+        },
+        "timeout_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 360,
+          "default": 20
+        }
+      }
+    }
+  }
+}
