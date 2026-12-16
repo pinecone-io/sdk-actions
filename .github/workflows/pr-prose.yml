@@ -1,0 +1,64 @@
+name: PR prose
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-prose-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  vale:
+    name: PR description prose (Vale)
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      VALE_VERSION: "3.30.0"
+      VALE_SHA256: "7405d6da97dc2484650a96fefad003f844ff968def2d7a816e6953f001ab4819"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Vale
+        run: |
+          set -euo pipefail
+          tarball="vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/${tarball}"
+          echo "${VALE_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/vale"
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}/vale" vale
+          echo "${RUNNER_TEMP}/vale" >> "$GITHUB_PATH"
+
+      - name: Download the pinned styles
+        run: vale --config .vale/pr-description.ini sync
+
+      # A config that loads no rules would pass every description.
+      - name: Check the rules catch a wall of text
+        run: |
+          status=0
+          vale --config .vale/pr-description.ini --minAlertLevel=error \
+            .vale/canary/wall-of-text.md > /dev/null || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "::error::Vale exited $status on the canary; expected 1. The rules did not load."
+            exit 1
+          fi
+
+      - name: Lint the PR description
+        run: |
+          set -euo pipefail
+          body="${RUNNER_TEMP}/pr-description.md"
+          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | tr -d '\r' > "$body"
+          status=0
+          vale --config .vale/pr-description.ini --minAlertLevel=warning "$body" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::The PR description failed the prose check. Line numbers count from the top of the description. Fix each error, then edit the description; the check reruns on edit."
+          fi
+          exit "$status"
