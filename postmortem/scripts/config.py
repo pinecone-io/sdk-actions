@@ -53,7 +53,8 @@ def parse_yaml(text):
         if node is None:
             return {}
         _reject_duplicates(loader, node, set())
-        return loader.construct_document(node)
+        doc = loader.construct_document(node)
+        return {} if doc is None else doc
     except yaml.YAMLError as exc:
         raise ConfigError([(FILE, f"not valid YAML: {exc}")]) from None
     finally:

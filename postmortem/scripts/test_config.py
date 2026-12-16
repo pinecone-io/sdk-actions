@@ -80,6 +80,8 @@ class MissingConfig(TempDirTest):
     def test_empty_file_yields_every_default(self):
         self.assertEqual(config.load(self.write("")), DEFAULTS)
         self.assertEqual(config.load(self.write("# nothing set yet\n")), DEFAULTS)
+        for text in ("null\n", "~\n", "!!null ''\n", "---\n"):
+            self.assertEqual(config.load(self.write(text)), DEFAULTS, text)
 
     def test_schema_defaults_are_themselves_valid(self):
         self.assertEqual(config.validate(DEFAULTS), DEFAULTS)
