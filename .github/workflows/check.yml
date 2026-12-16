@@ -1,0 +1,39 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Test the public-content scan
+        run: scripts/test_check_public.sh
+
+      - name: Scan for content that must not be public
+        env:
+          DENYLIST: ${{ secrets.PUBLIC_SCAN_DENYLIST }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DENYLIST}" ]; then
+            printf '%s\n' "${DENYLIST}" > "${RUNNER_TEMP}/denylist"
+            export PUBLIC_SCAN_DENYLIST="${RUNNER_TEMP}/denylist"
+          fi
+          scripts/check_public.sh
