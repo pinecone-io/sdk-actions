@@ -62,8 +62,14 @@ def docker(*args, timeout=60):
 
 
 def remove_container(name):
-    with contextlib.suppress(SandboxError):
-        docker("rm", "--force", name)
+    # A stop signal waits until the container is gone. It then raises here,
+    # outside the suppress, so the caller still reports the stop.
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    try:
+        with contextlib.suppress(SandboxError):
+            docker("rm", "--force", name)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def raise_when_stopped():

@@ -42,6 +42,37 @@ def container_exists(hostname):
     return bool(sandbox.docker("ps", "--all", "--quiet", f"--filter=id={hostname.strip()}"))
 
 
+def slow_removal(directory):
+    """Return a PATH whose `docker rm` records the container's ID, then waits."""
+    directory.mkdir()
+    removing = directory / "removing"
+    docker = shlex.quote(shutil.which("docker"))
+    shim = directory / "docker"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = rm ]; then\n'
+        f'  {docker} ps --all --no-trunc --quiet --filter "name=$3" > {removing}.tmp\n'
+        f"  mv {removing}.tmp {removing}\n"
+        "  sleep 2\n"
+        "fi\n"
+        f'exec {docker} "$@"\n'
+    )
+    shim.chmod(0o755)
+    return f"{directory}{os.pathsep}{os.environ['PATH']}", removing
+
+
+def stop_during_removal(run, removing, stop):
+    """Signal a command while it removes its container, and return the ID."""
+    deadline = time.monotonic() + 30
+    while not removing.exists():
+        if time.monotonic() > deadline or run.poll() is not None:
+            raise AssertionError("the command never removed its container")
+        time.sleep(0.05)
+    run.send_signal(stop)
+    run.wait(timeout=30)
+    return removing.read_text()[:12]
+
+
 class TempDirTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="bug-basher-")
@@ -137,6 +168,16 @@ class ProbeTest(TempDirTest):
             run.send_signal(signal.SIGTERM)
             self.assertEqual(run.wait(timeout=30), 125)
         self.assertFalse(container_exists(hostname))
+
+    def test_a_stop_during_cleanup_still_removes_the_container(self):
+        for stop in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(stop.name):
+                path, removing = slow_removal(self.tmp / stop.name)
+                command, env = self.command("raise SystemExit(10)", PATH=path)
+                with subprocess.Popen(command, env=env, stderr=subprocess.DEVNULL) as run:
+                    container = stop_during_removal(run, removing, stop)
+                self.addCleanup(sandbox.remove_container, container)
+                self.assertEqual((run.returncode, container_exists(container)), (125, False))
 
     def test_runs_without_privileges_or_a_writable_directory(self):
         done = self.probe(
