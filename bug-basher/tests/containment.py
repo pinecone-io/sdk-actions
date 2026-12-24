@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -102,15 +103,17 @@ def replace(arguments, old, *new):
 
 
 @contextlib.contextmanager
-def running_target():
+def running_target(work):
     """Yield the target container's name and address, on a network of its own."""
     name = sandbox.container_name("target")
+    script = Path(shutil.copy(HERE / "target.py", work))
+    script.chmod(0o644)
     try:
         sandbox.docker("network", "create", "--internal", name)
         sandbox.docker(
             "run", "--detach", f"--name={name}", f"--network={name}", "--pull=never",
             "--user=0:0", "--cap-drop=ALL", "--cap-add=NET_ADMIN", "--volume=/run",
-            sandbox.mount(HERE / "target.py", "/target.py"), sandbox.image(), "python3", "/target.py",
+            sandbox.mount(script, "/target.py"), sandbox.image(), "python3", "/target.py",
         )  # fmt: skip
         deadline = time.monotonic() + 20
         while "ready" not in sandbox.docker("logs", name):
@@ -130,6 +133,7 @@ class Check:
         packages, repo, self.host_files = work / "packages", work / "repo", work / "host"
         for directory in (packages, repo, self.host_files):
             directory.mkdir()
+        self.host_files.chmod(0o755)
         write_packages(packages)
         write_repo(repo)
         token = self.host_files / "identity-token"
@@ -212,7 +216,10 @@ def main():
     parser.add_argument("--without", choices=["wheels-only"])
     options = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(prefix="bug-basher-") as tmp, running_target() as target:
+    with (
+        tempfile.TemporaryDirectory(prefix="bug-basher-") as tmp,
+        running_target(Path(tmp).resolve()) as target,
+    ):
         check = Check(Path(tmp).resolve(), *target)
         with ThreadPoolExecutor() as pool:
             unprotected = pool.submit(check.attempt_all, check.unprotected_flags, wheels_only=False)

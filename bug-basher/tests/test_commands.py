@@ -77,8 +77,12 @@ class ProbeTest(TempDirTest):
         self.assertEqual((done.stdout, done.stderr), ("out\n", "err\n"))
 
     def test_imports_the_source_and_its_dependencies(self):
-        (self.tree / "src/bb_sdk.py").write_text("import bb_dependency")
-        (self.tree / "deps/bb_dependency.py").write_text("")
+        modules = {"src/bb_sdk.py": "import bb_dependency", "deps/bb_dependency.py": ""}
+        for path, code in modules.items():
+            module = self.tree / path
+            module.write_text(code)
+            module.chmod(0o644)
+            module.parent.chmod(0o755)
         self.assertEqual(self.probe("import bb_sdk").returncode, 0)
 
     def test_a_failed_sandbox_exits_125(self):
