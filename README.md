@@ -6,6 +6,7 @@ Shared GitHub Actions and reusable workflows for Pinecone SDK repos. Each action
 
 | Action | Status | Purpose |
 | --- | --- | --- |
+| [`bug-basher`](bug-basher/README.md) | In development | Runs small scripts against a changed SDK feature, the way a customer would, and reports what breaks. |
 | `postmortem` | In development | After a merged bug fix, proposes a check that would catch its whole class of bug. |
 
 ## Layout
