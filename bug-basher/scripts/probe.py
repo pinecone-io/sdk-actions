@@ -10,7 +10,6 @@ failed. The settings are variables, not options, so an agent that may only run
 
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -72,12 +71,7 @@ def run(script, tree, limit, flags=sandbox.probe_flags, stdout=None):
                 raise SandboxError(f"the script did not run: {state}")
             return int(code)
         finally:
-            subprocess.run(
-                ["docker", "rm", "--force", name],
-                env=sandbox.client_env(),
-                capture_output=True,
-                timeout=60,
-            )
+            sandbox.remove_container(name)
 
 
 def main(argv):
@@ -93,11 +87,7 @@ def main(argv):
     if limit < 1:
         raise SandboxError("BUG_BASHER_TIMEOUT must be a whole number of seconds, 1 or more")
 
-    def stop(signum, frame):
-        raise SandboxError(f"stopped by signal {signum}")
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
+    sandbox.raise_when_stopped()
     code = run(Path(argv[0]), Path(tree), limit)
     if code == TIMED_OUT:
         print(f"probe: stopped at the {limit} second limit", file=sys.stderr)

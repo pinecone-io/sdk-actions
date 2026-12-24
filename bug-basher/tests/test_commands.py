@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -23,6 +24,14 @@ import signal, socket, time
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 print(socket.gethostname(), flush=True)
 while True: time.sleep(1)
+"""
+
+ENDLESS_PIP = """
+import contextlib, itertools, pathlib, time
+for n in itertools.count():
+    with contextlib.suppress(OSError):
+        pathlib.Path(f"/deps/{n}").touch()
+    time.sleep(0.01)
 """
 
 
@@ -218,6 +227,74 @@ class PrepareTest(TempDirTest):
         )  # fmt: skip
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("id-token", done.stderr)
+
+    def test_the_sandbox_user_can_read_the_source_under_any_umask(self):
+        (self.repo / "bb_sdk").mkdir()
+        (self.repo / "bb_sdk/__init__.py").write_text("VALUE = 7")
+        self.git("add", "bb_sdk")
+        self.git("config", "tar.umask", "user")
+        self.commit("dependencies = []")
+        tree = self.tmp / "out"
+        command = [sys.executable, ROOT / "scripts/prepare.py", self.repo, "HEAD", tree]
+        subprocess.run(command, check=True, umask=0o077)
+
+        # Docker Desktop ignores host modes, so the probe alone can't show this.
+        for path in (tree / "src").rglob("*"):
+            needed = 0o005 if path.is_dir() else 0o004
+            self.assertEqual(path.stat().st_mode & needed, needed, path)
+        script = self.tmp / "script.py"
+        script.write_text("import bb_sdk; raise SystemExit(bb_sdk.VALUE)")
+        done = subprocess.run([ROOT / "bin/probe", script], env=os.environ | {"BUG_BASHER_TREE": str(tree)})
+        self.assertEqual(done.returncode, 7)
+
+    def endless_install(self):
+        """Return docker flags that swap in a pip that never stops writing."""
+        self.commit("dependencies = ['anyio']")
+        (self.tmp / "stall").mkdir()
+        (self.tmp / "stall/pip.py").write_text(ENDLESS_PIP)
+        return [
+            f"--cidfile={self.tmp / 'id'}",
+            sandbox.mount(self.tmp / "stall", "/stall"),
+            "--env=PYTHONPATH=/stall",
+        ]
+
+    def assert_install_cleaned_up(self):
+        container = (self.tmp / "id").read_text()[:12]
+        self.addCleanup(sandbox.remove_container, container)
+        self.assertFalse(container_exists(container))
+        self.assertFalse((self.tmp / "out").exists())
+
+    def test_an_install_that_times_out_leaves_nothing(self):
+        flags = self.endless_install()
+
+        def command(requirements, target):
+            return [*flags, *prepare.install_command(requirements, target)]
+
+        with self.assertRaisesRegex(sandbox.SandboxError, "timed out"):
+            prepare.prepare(self.repo, "HEAD", self.tmp / "out", command=command, limit=3)
+        self.assert_install_cleaned_up()
+
+    def test_an_install_that_is_stopped_leaves_nothing(self):
+        flags = shlex.join(self.endless_install())
+        docker = self.tmp / "bin/docker"
+        docker.parent.mkdir()
+        docker.write_text(
+            f'#!/bin/sh\nif [ "$1" = run ]; then shift; set -- run {flags} "$@"; fi\n'
+            f'exec {shlex.quote(shutil.which("docker"))} "$@"\n'
+        )
+        docker.chmod(0o755)
+        env = os.environ | {"PATH": f"{docker.parent}{os.pathsep}{os.environ['PATH']}"}
+        command = [sys.executable, ROOT / "scripts/prepare.py", self.repo, "HEAD", self.tmp / "out"]
+        with subprocess.Popen(command, env=env, stderr=subprocess.PIPE) as run:
+            deadline = time.monotonic() + 30
+            while not (self.tmp / "out/deps/0").exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            run.send_signal(signal.SIGINT)
+            time.sleep(0.05)
+            run.send_signal(signal.SIGTERM)
+            self.assertIn(b"stopped by signal", run.stderr.read())
+        self.assertEqual(run.returncode, 1)
+        self.assert_install_cleaned_up()
 
 
 if __name__ == "__main__":

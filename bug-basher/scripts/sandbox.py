@@ -3,8 +3,10 @@
 Run as a script, it builds the image.
 """
 
+import contextlib
 import hashlib
 import os
+import signal
 import subprocess
 import sys
 import uuid
@@ -57,6 +59,23 @@ def docker(*args, timeout=60):
     if done.returncode != 0:
         raise SandboxError(f"docker {args[0]}: {(done.stderr or done.stdout).strip()}")
     return done.stdout.strip()
+
+
+def remove_container(name):
+    with contextlib.suppress(SandboxError):
+        docker("rm", "--force", name)
+
+
+def raise_when_stopped():
+    """Turn the first signal into a SandboxError, and let the cleanup finish."""
+
+    def stop(signum, frame):
+        for each in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(each, signal.SIG_IGN)
+        raise SandboxError(f"stopped by signal {signum}")
+
+    for each in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(each, stop)
 
 
 def mount(source, target, readonly=True):

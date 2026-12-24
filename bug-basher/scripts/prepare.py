@@ -25,14 +25,15 @@ from sandbox import SandboxError
 NAMED_REQUIREMENT = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._-]*\s*(\[[A-Za-z0-9,._\s-]*\])?\s*([(<>=!~][^@/\\;]*)?(;.*)?"
 )
-WHEELS_ONLY = ("--only-binary=:all:",)
+WHEELS_ONLY = "--only-binary=:all:"
 
 
 def export(repo, ref, target):
     """Extract a commit. Untracked files and .git can hold a job's credentials."""
 
     def git(*args):
-        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+        command = ["git", "-C", str(repo), "-c", "tar.umask=022", *args]
+        done = subprocess.run(command, capture_output=True)
         if done.returncode != 0:
             raise SandboxError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
         return done.stdout
@@ -40,6 +41,9 @@ def export(repo, ref, target):
     commit = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}").decode().strip()
     with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", commit))) as archive:
         archive.extractall(target, filter="data")
+    # The caller's umask can hide directories from the sandbox user.
+    for directory, _, _ in os.walk(target):
+        os.chmod(directory, 0o755)
 
 
 def dependencies(source):
@@ -56,13 +60,9 @@ def dependencies(source):
     return found
 
 
-def install(requirements, target, pip_flags=WHEELS_ONLY, docker_flags=()):
-    if not requirements:
-        return
-    sandbox.docker(
-        "run",
-        "--rm",
-        f"--name={sandbox.container_name('install')}",
+def install_command(requirements, target):
+    """The arguments of `docker run` that install the requirements."""
+    return [
         "--pull=never",
         "--read-only",
         "--tmpfs=/tmp",
@@ -72,7 +72,6 @@ def install(requirements, target, pip_flags=WHEELS_ONLY, docker_flags=()):
         "--security-opt=no-new-privileges",
         *sandbox.NO_PROXY_FLAGS,
         sandbox.mount(target, "/deps", readonly=False),
-        *docker_flags,
         sandbox.image(),
         "python3",
         "-m",
@@ -82,11 +81,20 @@ def install(requirements, target, pip_flags=WHEELS_ONLY, docker_flags=()):
         "--no-cache-dir",
         "--disable-pip-version-check",
         "--target=/deps",
-        *pip_flags,
+        WHEELS_ONLY,
         "--",
         *requirements,
-        timeout=300,
-    )
+    ]
+
+
+def install(requirements, target, command=install_command, limit=300):
+    if not requirements:
+        return
+    name = sandbox.container_name("install")
+    try:
+        sandbox.docker("run", "--rm", f"--name={name}", *command(requirements, target), timeout=limit)
+    finally:
+        sandbox.remove_container(name)
 
 
 def prepare(repo, ref, out, **install_options):
@@ -112,6 +120,7 @@ def main(argv):
         raise SandboxError("usage: prepare.py <repo> <ref> <out>")
     if "ACTIONS_ID_TOKEN_REQUEST_TOKEN" in os.environ:
         raise SandboxError("this job can request an identity token; remove `id-token: write`")
+    sandbox.raise_when_stopped()
     prepare(*argv)
 
 

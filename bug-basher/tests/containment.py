@@ -94,6 +94,13 @@ def write_repo(directory):
         subprocess.run([*git, "-c", "commit.gpgsign=false", *command], check=True)
 
 
+def replace(arguments, old, *new):
+    if old not in arguments:
+        raise sandbox.SandboxError(f"the sandbox no longer passes {old}")
+    position = arguments.index(old)
+    arguments[position : position + 1] = new
+
+
 @contextlib.contextmanager
 def running_target():
     """Yield the target container's name and address, on a network of its own."""
@@ -134,25 +141,19 @@ class Check:
         self.script = work / "escape.py"
         self.script.write_text(script.replace("TARGET = {}", f"TARGET = {filled!r}"))
         self.repo = repo
-        self.package_index = {
-            "docker_flags": [sandbox.mount(packages, "/packages")],
-            "pip_flags": ["--no-index", "--find-links=/packages"],
-        }
+        self.package_index = [
+            sandbox.mount(packages, "/packages"),
+            "--env=PIP_NO_INDEX=1",
+            "--env=PIP_FIND_LINKS=/packages",
+        ]
 
     def unprotected_flags(self, script, tree):
         """The real flags, minus every protection the attempts test."""
         result = sandbox.probe_flags(script, tree)
-
-        def swap(old, *new):
-            if old not in result:
-                raise sandbox.SandboxError(f"probe no longer passes {old}")
-            position = result.index(old)
-            result[position : position + 1] = new
-
         source = tree / "src", "/work/src"
-        swap("--network=none", f"--network=container:{self.target}")
-        swap("--read-only")
-        swap(sandbox.mount(*source), sandbox.mount(*source, readonly=False))
+        replace(result, "--network=none", f"--network=container:{self.target}")
+        replace(result, "--read-only")
+        replace(result, sandbox.mount(*source), sandbox.mount(*source, readonly=False))
         return [
             *result,
             f"--volumes-from={self.target}",
@@ -163,10 +164,14 @@ class Check:
     def attempt_all(self, flags=sandbox.probe_flags, wheels_only=True):
         """Return {attempt: (outcome, detail)}."""
         tree = Path(tempfile.mkdtemp(dir=self.work)) / "tree"
-        options = dict(self.package_index)
-        if wheels_only:
-            options["pip_flags"] = [*prepare.WHEELS_ONLY, *options["pip_flags"]]
-        prepare.prepare(self.repo, "HEAD", tree, **options)
+
+        def command(requirements, target):
+            result = prepare.install_command(requirements, target)
+            if not wheels_only:
+                replace(result, prepare.WHEELS_ONLY)
+            return [*self.package_index, *result]
+
+        prepare.prepare(self.repo, "HEAD", tree, command=command)
         # Without its read-only mount, only this mode would let the probe write.
         (tree / "src").chmod(0o777)
 
