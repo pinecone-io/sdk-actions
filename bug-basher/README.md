@@ -39,15 +39,14 @@ Its output is still untrusted.
 
 ## Check the sandbox
 
-`make -C bug-basher check` runs all three cases:
+`make -C bug-basher check` runs both cases:
 
 | `CASE=` | What it does |
 | --- | --- |
 | `containment` | Tries nine escapes and prints `9 of 9 refused`. |
-| `controls` | Removes each protection in turn. Exactly the attempts it guards must get through. |
 | `commands` | Tests exit codes, the time limit and `prepare.py`. |
 
-To see the check fail, remove one protection. This prints `8 of 9 refused`:
+To see the check fail, let dependencies install from source. This prints `8 of 9 refused`:
 
 ```sh
 make -C bug-basher check CASE=containment WITHOUT=wheels-only

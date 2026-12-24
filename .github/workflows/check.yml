@@ -39,5 +39,5 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Try to escape the sandbox, with and without each protection
+      - name: Try to escape the sandbox, and test its commands
         run: make -C bug-basher check

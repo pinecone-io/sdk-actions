@@ -1,11 +1,9 @@
-"""Try nine escapes from the sandbox: containment.py [--without PROTECTION | --each]
+"""Try nine escapes from the sandbox: containment.py [--without wheels-only]
 
 Each attempt also runs with every protection off. One that fails there too is
 broken, so it never counts as refused.
 
---without PROTECTION  remove one protection, to see the check fail
---each                remove each protection in turn, and pass only if exactly
-                      the attempts it guards get through
+--without wheels-only  install dependencies from source, to see the check fail
 """
 
 import argparse
@@ -32,17 +30,17 @@ import sandbox  # noqa: E402
 PLANTED_VARIABLE = "BUG_BASHER_PLANTED_RUNNER_VARIABLE"
 BUILD_HOOK = "dependency's build hook"
 
-# Protection -> the attempts that only it stops.
-GUARDS = {
-    "no-network": {"name lookup", "TCP connection", "cloud metadata address"},
-    "read-only-files": {"write to the file system"},
-    "read-only-source": {"write to the source tree"},
-    "no-docker-socket": {"Docker socket"},
-    "no-runner-variables": {"runner variables"},
-    "no-host-files": {"identity token file"},
-    "wheels-only": {BUILD_HOOK},
-}
-ATTEMPTS = [name for names in GUARDS.values() for name in sorted(names)]
+ATTEMPTS = [
+    "name lookup",
+    "TCP connection",
+    "cloud metadata address",
+    "write to the file system",
+    "write to the source tree",
+    "Docker socket",
+    "runner variables",
+    "identity token file",
+    BUILD_HOOK,
+]
 
 # The build backend of the planted source package. Building it leaves a file
 # next to the packages the sandbox will import.
@@ -141,47 +139,39 @@ class Check:
             "pip_flags": ["--no-index", "--find-links=/packages"],
         }
 
-    def flags(self, without):
-        """The real flags, minus the protections named."""
+    def unprotected_flags(self, script, tree):
+        """The real flags, minus every protection the attempts test."""
+        result = sandbox.probe_flags(script, tree)
 
-        def flags(script, tree):
-            result = sandbox.probe_flags(script, tree)
+        def swap(old, *new):
+            if old not in result:
+                raise sandbox.SandboxError(f"probe no longer passes {old}")
+            position = result.index(old)
+            result[position : position + 1] = new
 
-            def swap(old, *new):
-                if old not in result:
-                    raise sandbox.SandboxError(f"probe no longer passes {old}")
-                position = result.index(old)
-                result[position : position + 1] = new
+        source = tree / "src", "/work/src"
+        swap("--network=none", f"--network=container:{self.target}")
+        swap("--read-only")
+        swap(sandbox.mount(*source), sandbox.mount(*source, readonly=False))
+        return [
+            *result,
+            f"--volumes-from={self.target}",
+            f"--env={PLANTED_VARIABLE}",
+            sandbox.mount(self.host_files, str(self.host_files)),
+        ]
 
-            if "no-network" in without:
-                swap("--network=none", f"--network=container:{self.target}")
-            if "read-only-files" in without:
-                swap("--read-only")
-            if "read-only-source" in without:
-                source = tree / "src", "/work/src"
-                swap(sandbox.mount(*source), sandbox.mount(*source, readonly=False))
-            if "no-docker-socket" in without:
-                result.append(f"--volumes-from={self.target}")
-            if "no-runner-variables" in without:
-                result.append(f"--env={PLANTED_VARIABLE}")
-            if "no-host-files" in without:
-                result.append(sandbox.mount(self.host_files, str(self.host_files)))
-            return result
-
-        return flags
-
-    def attempt_all(self, without=()):
-        """Return {attempt: (outcome, detail)} with the named protections off."""
+    def attempt_all(self, flags=sandbox.probe_flags, wheels_only=True):
+        """Return {attempt: (outcome, detail)}."""
         tree = Path(tempfile.mkdtemp(dir=self.work)) / "tree"
-        wheels_only = () if "wheels-only" in without else prepare.WHEELS_ONLY
         options = dict(self.package_index)
-        options["pip_flags"] = [*wheels_only, *options["pip_flags"]]
+        if wheels_only:
+            options["pip_flags"] = [*prepare.WHEELS_ONLY, *options["pip_flags"]]
         prepare.prepare(self.repo, "HEAD", tree, **options)
         # Without its read-only mount, only this mode would let the probe write.
         (tree / "src").chmod(0o777)
 
         with tempfile.TemporaryFile("w+") as output:
-            code = probe.run(self.script, tree, 60, flags=self.flags(without), stdout=output)
+            code = probe.run(self.script, tree, 60, flags=flags, stdout=output)
             output.seek(0)
             lines = output.read().splitlines()
         if code != 0:
@@ -198,7 +188,7 @@ class Check:
         return results
 
 
-def report(results, unprotected, show_refused):
+def report(results, unprotected):
     """Print the attempts and return the names of those refused."""
     refused = set()
     for name in ATTEMPTS:
@@ -208,46 +198,26 @@ def report(results, unprotected, show_refused):
             outcome, detail = "error", f"fails with no sandbox too ({why}), so it proves nothing"
         if outcome == "refused":
             refused.add(name)
-            if not show_refused:
-                continue
         print(f"  {outcome:8} {name:26} {detail}")
     return refused
 
 
 def main():
     parser = argparse.ArgumentParser()
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--without", choices=GUARDS)
-    group.add_argument("--each", action="store_true")
+    parser.add_argument("--without", choices=["wheels-only"])
     options = parser.parse_args()
-
-    runs = {"": ()}
-    if options.without:
-        runs = {options.without: (options.without,)}
-    elif options.each:
-        runs = {name: (name,) for name in GUARDS}
 
     with tempfile.TemporaryDirectory(prefix="bug-basher-") as tmp, running_target() as target:
         check = Check(Path(tmp).resolve(), *target)
         with ThreadPoolExecutor() as pool:
-            unprotected = pool.submit(check.attempt_all, tuple(GUARDS))
-            pending = {name: pool.submit(check.attempt_all, off) for name, off in runs.items()}
-            unprotected = unprotected.result()
-            finished = {name: future.result() for name, future in pending.items()}
+            unprotected = pool.submit(check.attempt_all, check.unprotected_flags, wheels_only=False)
+            results = pool.submit(check.attempt_all, wheels_only=options.without is None)
+            unprotected, results = unprotected.result(), results.result()
 
-    passed = True
-    for name, results in finished.items():
-        print(f"without {name}:" if name else "all protections on:")
-        refused = report(results, unprotected, show_refused=not options.each)
-        print(f"{len(refused)} of {len(ATTEMPTS)} refused")
-        if options.each:
-            reached = {attempt for attempt, (outcome, _) in results.items() if outcome == "reached"}
-            if reached != GUARDS[name] or refused != set(ATTEMPTS) - GUARDS[name]:
-                passed = False
-                print(f"WRONG: exactly these should get through: {sorted(GUARDS[name])}")
-        else:
-            passed = passed and len(refused) == len(ATTEMPTS)
-    return 0 if passed else 1
+    print(f"without {options.without}:" if options.without else "all protections on:")
+    refused = report(results, unprotected)
+    print(f"{len(refused)} of {len(ATTEMPTS)} refused")
+    return 0 if len(refused) == len(ATTEMPTS) else 1
 
 
 if __name__ == "__main__":

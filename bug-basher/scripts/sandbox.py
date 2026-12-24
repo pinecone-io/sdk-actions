@@ -67,7 +67,7 @@ def mount(source, target, readonly=True):
 
 
 def probe_flags(script, tree):
-    """The flags that contain a probe. tests/containment.py removes each in turn."""
+    """The flags that contain a probe."""
     return [
         "--network=none",
         "--read-only",
