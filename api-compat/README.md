@@ -17,7 +17,7 @@ python3 path/to/api-compat/compare.py --from v4.1.0 --to HEAD --baseline v4.1.0 
 | Option | Meaning |
 | --- | --- |
 | `--from`, `--to` | The old and new revisions. A tag the clone doesn't have comes from the publishing repository. |
-| `--baseline` | A release tag. A difference in something that release never had is dropped and counted. |
+| `--baseline` | A release tag. It decides which differences count, as [below](#how-the-baseline-is-used). |
 | `--fail-on-breaking` | Exit 1 when there is a breaking row. |
 | `--acknowledged` | A maintainer accepted the breaking rows, so they don't fail the run. |
 | `--summary`, `--json` | Files to write the report and the rows to. |
@@ -87,8 +87,8 @@ Every row has these keys, and each value is a string:
 
 | Key | Meaning |
 | --- | --- |
-| `name` | The public name that changed, such as `Client.get`. |
-| `rule` | The kind of change, such as `removed`. `name` and `rule` together identify a row. |
+| `name` | The public name that changed, such as `Client.get`. The driver matches rows by name, so spell it the same for every pair of trees. |
+| `rule` | The kind of change, such as `removed`. |
 | `class` | `breaking`, `review` or `compatible`. |
 | `old` | The declaration on the old side, or empty if the name isn't declared there. |
 | `new` | The declaration on the new side, or empty if the name isn't declared there. |
@@ -113,9 +113,21 @@ Every row has these keys, and each value is a string:
 | `review` | It might, depending on use, or the engine can't tell. |
 | `compatible` | Neither. |
 
-A row with a missing or unknown key ends the run with exit 2. So does output that isn't JSON.
+A row with a missing or unknown key, an empty `name` or `rule`, or any other `class` ends the run with exit 2. So does output that isn't a JSON array.
 
 The driver may run the engine more than once, on different pairs of trees. It removes variables that start with `ACTIONS_`, `GH_`, `GITHUB_` or `INPUT_` from the engine's environment.
+
+## How the baseline is used
+
+The driver compares `--from` with `--to`, then the baseline with `--to`, and matches the two by `name`:
+
+| Differences between the baseline and `--to`, for that name | A row between `--from` and `--to` |
+| --- | --- |
+| None | Dropped and counted. |
+| All `compatible` | Kept. A `breaking` row becomes a `review` row, because code written against the release still works. |
+| Any `breaking` or `review` | Kept as it is. |
+
+The rule isn't matched. It describes an edit, so the same new declaration can have one rule against `--from` and another against the baseline.
 
 ## How revisions are read
 
@@ -127,6 +139,8 @@ Each revision is exported with `git archive` into an empty temporary directory:
 - A submodule is an empty directory.
 
 Fetched objects go to a temporary repository, so your clone and its tags don't change.
+
+A shallow or partial clone works. A revision that isn't a published tag is read from the clone alone, so the clone must already have its files.
 
 ## Test
 

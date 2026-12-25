@@ -38,6 +38,11 @@ def main(arguments: list[str]) -> int:
         reason = f"this is a bug in the driver\n{traceback.format_exc()}"
     log.say(f"the comparison couldn't run: {reason}")
     try:
+        if options.json:
+            options.json.unlink(missing_ok=True)
+    except OSError as error:
+        log.say(f"can't remove the JSON: {error}")
+    try:
         if options.summary:
             options.summary.write_text(report.could_not_run(reason), encoding="utf-8")
     except OSError as error:
@@ -123,7 +128,9 @@ def _print_rows(comparison: Comparison) -> None:
     for row in comparison.rows:
         if row.classification != COMPATIBLE:
             log.say(f"{row.classification}: {' '.join(row.name.split())} ({' '.join(row.rule.split())})")
-    dropped = "" if comparison.never_released is None else f", {comparison.never_released} dropped as never released"
+    dropped = ""
+    if comparison.dropped is not None:
+        dropped = f", {comparison.dropped} dropped because the name doesn't differ from the baseline"
     log.say(f"{len(comparison.rows)} rows{dropped}")
 
 
