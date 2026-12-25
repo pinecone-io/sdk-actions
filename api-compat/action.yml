@@ -1,0 +1,85 @@
+name: API compatibility
+description: >-
+  Lists what a change does to an SDK's public API and which differences break
+  callers. Internal tooling for SDK maintainers. Needs git and Python 3.11 or
+  later on the runner, and whatever the repo's own engine needs.
+
+inputs:
+  fail-on-breaking:
+    description: >-
+      Set to true to fail a pull request that has a breaking row and no
+      breaking-change label.
+    required: false
+    default: "false"
+  release-line:
+    description: >-
+      A release line, such as 4.x. Compares the line with its last release
+      instead of comparing a pull request. Needs a checkout with full history.
+    required: false
+    default: ""
+  release-to:
+    description: The revision being released. Used with release-line.
+    required: false
+    default: HEAD
+  release-version:
+    description: >-
+      The version being published, as X.Y.Z. Used with release-line. Without it,
+      breaking rows are reported and don't fail the run.
+    required: false
+    default: ""
+  accepted:
+    description: The accepted-breaks file. Used with release-line.
+    required: false
+    default: ""
+  token:
+    description: Reads the pull request's commits. Only the fetch step receives it.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch the pull request's commits
+      id: pull-request
+      if: inputs.release-line == ''
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: python3 "${GITHUB_ACTION_PATH}/pull_request.py"
+
+    - name: Compare
+      shell: bash
+      env:
+        ROWS: ${{ runner.temp }}/api-compat/rows.json
+        OLD: ${{ steps.pull-request.outputs.old }}
+        NEW: ${{ steps.pull-request.outputs.new }}
+        BASELINE: ${{ steps.pull-request.outputs.baseline }}
+        ACKNOWLEDGED: ${{ steps.pull-request.outputs.acknowledged }}
+        FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
+        RELEASE_LINE: ${{ inputs.release-line }}
+        RELEASE_TO: ${{ inputs.release-to }}
+        RELEASE_VERSION: ${{ inputs.release-version }}
+        ACCEPTED: ${{ inputs.accepted }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$(dirname "${ROWS}")"
+        args=("--summary=${GITHUB_STEP_SUMMARY}" "--json=${ROWS}")
+        if [ -n "${RELEASE_LINE}" ]; then
+          args+=(--release "--line=${RELEASE_LINE}" "--to=${RELEASE_TO}")
+          if [ -n "${RELEASE_VERSION}" ]; then args+=("--release-version=${RELEASE_VERSION}"); fi
+          if [ -n "${ACCEPTED}" ]; then args+=("--accepted=${ACCEPTED}"); fi
+        else
+          args+=("--from=${OLD}" "--to=${NEW}" "--baseline=${BASELINE}")
+          if [ "${FAIL_ON_BREAKING}" = true ]; then args+=(--fail-on-breaking); fi
+          if [ "${ACKNOWLEDGED}" = true ]; then args+=(--acknowledged); fi
+        fi
+        python3 "${GITHUB_ACTION_PATH}/compare.py" "${args[@]}"
+
+    - name: Upload the rows
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: api-compat-${{ steps.pull-request.outputs.number || inputs.release-line }}
+        path: ${{ runner.temp }}/api-compat/rows.json
+        if-no-files-found: ignore
+        overwrite: true

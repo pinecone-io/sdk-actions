@@ -4,6 +4,7 @@ import os
 import subprocess
 import tarfile
 import tempfile
+from collections.abc import Mapping
 from functools import cached_property
 from pathlib import Path
 
@@ -99,9 +100,10 @@ class Repository:
             raise CannotRun("\n".join(filter(None, [f"can't export {commit}", messages, *problems])))
 
 
-def git(directory: Path, *arguments: str) -> str:
+def git(directory: Path, *arguments: str, extra_environment: Mapping[str, str] = {}) -> str:
+    environment = _environment() | extra_environment
     result = subprocess.run(
-        ["git", *arguments], cwd=directory, env=_environment(), capture_output=True, text=True, errors="replace"
+        ["git", *arguments], cwd=directory, env=environment, capture_output=True, text=True, errors="replace"
     )
     if result.returncode:
         raise CannotRun(f"git {arguments[0]} failed: {result.stderr.strip()}")

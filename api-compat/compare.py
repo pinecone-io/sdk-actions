@@ -7,42 +7,31 @@ comparing.
 
 import sys
 
-COULD_NOT_RUN = 2
-
 if sys.version_info < (3, 11):
     print("compare.py needs Python 3.11 or later", file=sys.stderr)
-    sys.exit(COULD_NOT_RUN)
+    sys.exit(2)
 
 import argparse
 import tempfile
-import traceback
 from pathlib import Path
 
 from driver import accepted, config, lines, log, report
 from driver.comparison import Comparer, Comparison
 from driver.engine import COMPATIBLE
-from driver.errors import CannotRun
+from driver.failure import guard
 from driver.judgment import Judgment, judge_change, judge_release
 from driver.repository import Repository, git
 
 
 def main(arguments: list[str]) -> int:
     options = _parse(arguments)
-    try:
+
+    def compare() -> int:
         if options.json:
             options.json.unlink(missing_ok=True)
         return _run(options)
-    except (CannotRun, OSError) as error:
-        reason = str(error)
-    except Exception:
-        reason = f"this is a bug in the driver\n{traceback.format_exc()}"
-    log.say(f"the comparison couldn't run: {reason}")
-    try:
-        if options.summary:
-            options.summary.write_text(report.could_not_run(reason), encoding="utf-8")
-    except OSError as error:
-        log.say(f"can't write the summary: {error}")
-    return COULD_NOT_RUN
+
+    return guard(compare, options.summary)
 
 
 def _parser() -> argparse.ArgumentParser:
