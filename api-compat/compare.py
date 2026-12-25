@@ -15,7 +15,7 @@ import argparse
 import tempfile
 from pathlib import Path
 
-from driver import accepted, config, lines, log, report
+from driver import accepted, annotations, config, lines, log, report
 from driver.comparison import Comparer, Comparison
 from driver.engine import COMPATIBLE
 from driver.failure import guard
@@ -39,6 +39,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--to", dest="new", metavar="REV", required=True, help="the new side")
     parser.add_argument("--summary", type=Path, metavar="FILE", help="write the report here, as Markdown")
     parser.add_argument("--json", type=Path, metavar="FILE", help="write the rows here, as JSON")
+    parser.add_argument(
+        "--annotations", action="store_true", help="print a GitHub annotation for each breaking and review row"
+    )
     change = parser.add_argument_group("to compare the two sides of a change")
     change.add_argument("--from", dest="old", metavar="REV", help="the old side")
     change.add_argument("--baseline", metavar="TAG", help="the release that decides what has shipped")
@@ -87,6 +90,9 @@ def _run(options: argparse.Namespace) -> int:
             judgment = judge_change(comparison.rows, options.fail_on_breaking, options.acknowledged)
 
     _print_rows(comparison)
+    if options.annotations:
+        for line in annotations.lines(comparison, judgment):
+            print(line)
     log.say(judgment.explanation)
     for name in judgment.stale:
         log.say(f"stale accepted entry: {name}")
@@ -113,7 +119,7 @@ def _print_rows(comparison: Comparison) -> None:
         if row.classification != COMPATIBLE:
             log.say(f"{row.classification}: {' '.join(row.name.split())} ({' '.join(row.rule.split())})")
     dropped = "" if comparison.never_released is None else f", {comparison.never_released} dropped as never released"
-    log.say(f"{len(comparison.rows)} rows{dropped}")
+    log.say(f"rows: {len(comparison.rows)}{dropped}")
 
 
 if __name__ == "__main__":

@@ -11,11 +11,22 @@ import sys
 from pathlib import Path
 
 
+def lines(tree):
+    """The line that declares each name."""
+    text = Path(tree, "api.txt").read_text(encoding="utf-8")
+    return {line.split(": ", 1)[0]: number for number, line in enumerate(text.splitlines(), start=1) if line}
+
+
+def position(tree, name):
+    line = lines(tree).get(name)
+    return line and {"file": "api.txt", "line": line}
+
+
 def declarations(tree):
     text = Path(tree, "api.txt").read_text(encoding="utf-8")
     if "!" in text:
         sys.exit(f"{tree}/api.txt: syntax error\n::error::forged by the tree")
-    return dict(line.split(": ", 1) for line in text.splitlines())
+    return dict(line.split(": ", 1) for line in text.splitlines() if line)
 
 
 def rows(old, new):
@@ -33,4 +44,9 @@ def rows(old, new):
 
 
 if __name__ == "__main__":
-    print(json.dumps(list(rows(declarations(sys.argv[1]), declarations(sys.argv[2])))))
+    old_tree, new_tree = sys.argv[1:]
+    found = list(rows(declarations(old_tree), declarations(new_tree)))
+    for row in found:
+        row["old_position"] = position(old_tree, row["name"])
+        row["new_position"] = position(new_tree, row["name"])
+    print(json.dumps(found))
