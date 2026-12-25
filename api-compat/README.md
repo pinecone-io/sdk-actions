@@ -53,6 +53,56 @@ Each row names the first commit on the line's first-parent history that introduc
 
 Finding those commits needs a full clone with its files, so check out with `fetch-depth: 0` and no `filter`. It runs the engine once per commit until every row is explained. A row that was already there before the history starts makes it check every commit.
 
+## Use it in a workflow
+
+The composite action finds a pull request's commits and baseline, runs the comparison, writes the report to the job summary and uploads the rows as `api-compat-<number>`. [`action.yml`](action.yml) describes the inputs.
+
+```yaml
+name: api-compat
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
+permissions: {}
+concurrency:
+  group: api-compat-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  api-compat:
+    name: api-compat
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@<full sha>
+        with:
+          persist-credentials: false
+      # Install what the engine needs here, with caching off.
+      - uses: pinecone-io/sdk-actions/api-compat@<full sha>
+        with:
+          fail-on-breaking: true
+```
+
+Without `fail-on-breaking`, the action only reports breaking rows.
+
+Under `pull_request_target` the checkout holds the default branch. The config, the engine and its rules therefore come from there, and a pull request can't change the check that judges it. Never check out the pull request in this job. The action fetches its commits as git objects and doesn't check them out.
+
+| Pull request | Old side | New side |
+| --- | --- | --- |
+| GitHub's test merge joins its latest commit to the current tip of its base branch | The merge's first parent | The test merge |
+| It has conflicts, or the test merge is of an older commit, an older base or another base branch | The merge base | The latest commit |
+
+The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
+
+For a release, set `release-line`. The action compares the checked-out commit, so check out the commit being published, with `fetch-depth: 0`:
+
+```yaml
+      - uses: pinecone-io/sdk-actions/api-compat@<full sha>
+        with:
+          release-line: 4.x
+          release-version: 4.2.0
+          accepted: api-compat/accepted-4.x.txt
+```
+
 ## Configure a repo
 
 `api-compat/config.toml`, in the SDK repo:

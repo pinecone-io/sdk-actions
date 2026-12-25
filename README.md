@@ -11,7 +11,7 @@ Shared GitHub Actions and reusable workflows for Pinecone SDK repos. Each action
 
 ## Layout
 
-GitHub runs reusable workflows only from `.github/workflows/`. Action `<name>` keeps its reusable workflow there and everything else under `<name>/`.
+GitHub runs reusable workflows only from `.github/workflows/`. If action `<name>` has a reusable workflow, it lives there. Everything else lives under `<name>/`.
 
 ```text
 .github/workflows/postmortem.yml
@@ -30,7 +30,7 @@ uses: pinecone-io/sdk-actions/postmortem/collect@main
 
 ## Pinning
 
-Pin the reusable workflow to a full commit SHA, with the release tag in a trailing comment. Dependabot's `github-actions` ecosystem reads that comment and proposes bumps.
+Pin the action or reusable workflow to a full commit SHA, with the release tag in a trailing comment. Dependabot's `github-actions` ecosystem reads that comment and proposes bumps.
 
 ```yaml
 uses: pinecone-io/sdk-actions/.github/workflows/postmortem.yml@0123456789abcdef0123456789abcdef01234567 # postmortem/v1.2.0

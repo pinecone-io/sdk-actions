@@ -45,3 +45,90 @@ jobs:
 
       - name: Unit tests
         run: python3 -m unittest discover -s api-compat/tests -t api-compat -v
+
+  api-compat-action:
+    name: API compatibility action
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: sdk-actions
+          persist-credentials: false
+
+      - name: Make an SDK repo with one break since its last release
+        run: |
+          set -euo pipefail
+          published="${RUNNER_TEMP}/published"
+          git config --global user.name fixture
+          git config --global user.email fixture@example.com
+          git config --global init.defaultBranch main
+          git config --global "url.file://${published}.insteadOf" https://github.com/acme/widgets.git
+          git init --quiet "${published}"
+          printf 'get: f()\nlist: f()\n' > "${published}/api.txt"
+          touch "${published}/README.md"
+          git -C "${published}" add .
+          git -C "${published}" commit --quiet -m "Release 1.0.0"
+          git -C "${published}" tag v1.0.0
+
+          git init --quiet .
+          git pull --quiet "${published}" main
+          printf 'get: f()\n' > api.txt
+          git commit --quiet -a -m "Remove list"
+          mkdir -p api-compat .github
+          printf '[lines."1.x"]\nbranch = "main"\n' > .github/release-lines.toml
+          cat > api-compat/config.toml <<'EOF'
+          engine = ["python3", "sdk-actions/api-compat/tests/fake_engine.py"]
+          publishing_repository = "acme/widgets"
+          EOF
+
+      - name: Report on the release line
+        uses: ./sdk-actions/api-compat
+        with:
+          release-line: 1.x
+
+      - name: Try to publish an empty version
+        id: empty
+        continue-on-error: true
+        uses: ./sdk-actions/api-compat
+        with:
+          release-line: 1.x
+          release-version: ""
+
+      - name: Check that the empty version stopped it
+        env:
+          OUTCOME: ${{ steps.empty.outcome }}
+        run: test "${OUTCOME}" = failure
+
+      - name: Try to publish a minor version
+        id: minor
+        continue-on-error: true
+        uses: ./sdk-actions/api-compat
+        with:
+          release-line: 1.x
+          release-version: 1.1.0
+
+      - name: Check that the break stopped it
+        env:
+          OUTCOME: ${{ steps.minor.outcome }}
+          ROWS: ${{ runner.temp }}/api-compat/rows.json
+        run: |
+          set -euo pipefail
+          test "${OUTCOME}" = failure
+          test "$(jq -r '.rows[] | "\(.name) \(.class) \(.commit.subject)"' "${ROWS}")" = "list breaking Remove list"
+
+      # This repo has no API of its own, so the engine here finds nothing. The
+      # step shows that a real pull request's commits are found and exported.
+      - name: Use an engine that finds nothing
+        if: github.event_name == 'pull_request'
+        run: |
+          cat > api-compat/config.toml <<'EOF'
+          engine = ["python3", "-c", "import os, sys; [os.stat(tree + '/README.md') for tree in sys.argv[1:]]; print([])"]
+          publishing_repository = "acme/widgets"
+          EOF
+
+      - name: Compare this pull request
+        if: github.event_name == 'pull_request'
+        uses: ./sdk-actions/api-compat
