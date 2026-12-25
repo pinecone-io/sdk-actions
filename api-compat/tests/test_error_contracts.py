@@ -25,13 +25,13 @@ class Compare(unittest.TestCase):
 
     def test_changed_line(self):
         cases = {
-            "Client.get [no arguments] :: WidgetError > Error\n": "breaking",
-            "Client.get [no arguments] :: unguarded\n": "breaking",
-            "Client.get [no arguments] :: NewError > ArgumentError > WidgetError > Error\n": "compatible",
+            "Client.get [no arguments] :: WidgetError > Error\n": ("lost", "breaking"),
+            "Client.get [no arguments] :: unguarded\n": ("lost", "breaking"),
+            "Client.get [no arguments] :: NewError > ArgumentError > WidgetError > Error\n": ("changed", "compatible"),
         }
-        for new, kind in cases.items():
+        for new, expected in cases.items():
             with self.subTest(new):
-                self.assertEqual(self.rows(GET + LIST, new + LIST), [("Client.get [no arguments]", "changed", kind)])
+                self.assertEqual(self.rows(GET + LIST, new + LIST), [("Client.get [no arguments]", *expected)])
 
     def test_unguarded_line_can_become_anything(self):
         changed = "Client.list [no arguments] :: ArgumentError\n"
@@ -57,12 +57,32 @@ class Compare(unittest.TestCase):
 
     def test_deleted_line_that_names_no_method_is_always_breaking(self):
         self.assertEqual(self.rows(STATUS, "", ["Client.get"]), [("http 404", "removed", "breaking")])
-        self.assertEqual(self.rows("timeout :: Error\n", "", ["Client.timeout"]), [("timeout", "removed", "breaking")])
+        rows = self.rows("timeout [slow server] :: Error\n", "", ["Client.timeout"])
+        self.assertEqual(rows, [("timeout [slow server]", "removed", "breaking")])
 
     def test_unreadable_line_cannot_run(self):
-        for text in ("Client.get\n", "Client.get :: \n", " :: Error\n", "Client.get :: A >  > B\n", GET + GET):
-            with self.subTest(text), self.assertRaises(CannotRun):
+        for text in ("Client.get [x]\n", " :: Error\n", ":: Error :: A\n"):
+            with self.subTest(text), self.assertRaisesRegex(CannotRun, "write a probe as"):
                 self.load(text)
+        for contract in ("", "A >  > B", "A > > B", "A > ", "> A", ">", "A :: B"):
+            with self.subTest(contract), self.assertRaisesRegex(CannotRun, "write a probe as"):
+                self.load(f"Client.get [x] :: {contract}\n")
+        with self.assertRaisesRegex(CannotRun, "listed twice"):
+            self.load(GET + GET)
+
+    def test_name_an_engine_could_print_cannot_run(self):
+        for name in ("Client.get", "fetch(List, String)", "fetch((a, b) => c, d)"):
+            with self.subTest(name), self.assertRaisesRegex(CannotRun, "add a situation in square brackets"):
+                self.load(f"{name} :: Error\n")
+        for name in ("Client.get [no arguments]", "http 404", "fetch(List, String) [null]"):
+            with self.subTest(name):
+                self.assertEqual(list(self.load(f"{name} :: Error\n")), [name])
+
+    def test_name_that_no_accepted_entry_can_spell_cannot_run(self):
+        for name in ("Client.get [404 - empty body]", "Client.get [404] -"):
+            with self.subTest(name), self.assertRaisesRegex(CannotRun, "accepted-breaks file"):
+                self.load(f"{name} :: Error\n")
+        self.assertEqual(self.load("  # Client.get [x] :: Error\n"), {})
 
 
 class Report(RepositoryTest):
@@ -104,6 +124,13 @@ class Report(RepositoryTest):
         self.assertEqual(self.compare_files(old, "Client.get: f()\n", "--fail-on-breaking"), 0)
         self.assertEqual(self.rows(), [])
         self.assertIn("v1.0.0 has no errors.txt, so", self.summary.read_text())
+
+    def test_unusable_probe_name_exits_2(self):
+        files = {"api.txt": "Client.get: f()\n", "errors.txt": GET}
+        self.release("v1.0.0", files)
+        for name in ("Client.get", "Client.get [404 - empty body]"):
+            with self.subTest(name):
+                self.assertEqual(self.compare_files(files, files | {"errors.txt": f"{name} :: Error\n"}), 2)
 
     def test_path_outside_the_repo_cannot_run(self):
         self.release("v1.0.0", "Client.get: f()\n")

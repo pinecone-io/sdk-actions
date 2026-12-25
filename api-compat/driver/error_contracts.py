@@ -35,16 +35,31 @@ def load(tree: Path, file: str) -> dict[str, Probe] | None:
         raise CannotRun(f"{tree.name}/{file} isn't UTF-8 text") from None
     probes = {}
     for number, line in enumerate(text.splitlines(), start=1):
-        if not line.strip() or line.startswith("#"):
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
         name, _, contract = (part.strip() for part in line.partition(" :: "))
         probe = Probe(contract, number)
-        if not name or "" in probe.tokens:
-            raise CannotRun(f"{tree.name}/{file}, line {number}: write a probe as `name :: token > token`")
+        where = f"{tree.name}/{file}, line {number}"
+        if not name or "" in probe.tokens or _has_stray_separator(name, probe):
+            raise CannotRun(f"{where}: write a probe as `name :: token > token`")
+        if not _has_situation(name):
+            raise CannotRun(f"{where}: add a situation in square brackets to {name}, because an engine could print it")
+        if " - " in f"{name} ":
+            raise CannotRun(f"{where}: {name} can't contain ` - `, which ends a name in an accepted-breaks file")
         if name in probes:
-            raise CannotRun(f"{tree.name}/{file}, line {number}: {name} is listed twice")
+            raise CannotRun(f"{where}: {name} is listed twice")
         probes[name] = probe
     return probes
+
+
+def _has_stray_separator(name: str, probe: Probe) -> bool:
+    return "::" in f"{name} {probe.text}".split() or any(">" in token.split() for token in probe.tokens)
+
+
+def _has_situation(name: str) -> bool:
+    """Whether the name has a space outside parentheses, so that no engine prints the same one."""
+    spaces = (index for index, character in enumerate(name) if character == " ")
+    return any(name.count("(", 0, index) <= name.count(")", 0, index) for index in spaces)
 
 
 def compare(file: str, old: dict[str, Probe], new: dict[str, Probe], engine_rows: Iterable[Row]) -> Iterator[Row]:
@@ -54,12 +69,15 @@ def compare(file: str, old: dict[str, Probe], new: dict[str, Probe], engine_rows
         after = new.get(name)
         if after and after.text == before.text or not after and _is_covered(name, removed):
             continue
-        lost = sorted(before.tokens - after.tokens) if after else []
-        if after:
-            rule, detail = "changed", f"no longer matches {', '.join(lost)}" if lost else "still matches all it did"
-        else:
+        unguarded = before.text == _UNGUARDED
+        lost = sorted(before.tokens - after.tokens) if after and not unguarded else []
+        if not after:
             rule, detail = "removed", "the line is gone, and no removed method explains it"
-        harmless = before.text == _UNGUARDED or after and not lost
+        elif lost:
+            rule, detail = "lost", f"no longer matches {', '.join(lost)}"
+        else:
+            rule, detail = "changed", "still matches all it did"
+        harmless = unguarded or after and not lost
         yield _row(file, name, rule, COMPATIBLE if harmless else BREAKING, before, after, detail)
     for name in new.keys() - old.keys():
         yield _row(file, name, "added", COMPATIBLE, None, new[name], "")

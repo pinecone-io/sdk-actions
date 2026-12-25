@@ -137,6 +137,11 @@ http 404 :: NotFoundError > WidgetError > Error
 
 Before ` :: ` is the probe's name: a method, then the situation in square brackets. After it are the tokens a caller can match. `unguarded` marks a failure the SDK didn't raise on purpose. A line that starts with `#` is a comment. A test in the SDK repo should keep the file current.
 
+A malformed or duplicate line ends the run with exit 2. So does either of these names:
+
+- One with no space outside parentheses, such as `Client.get` or `fetch(List, String)`. An engine could print the same name, so add a situation: `Client.get [no arguments]`.
+- One that contains ` - `, which ends a name in an accepted-breaks file.
+
 | Old line compared with the new one | Class |
 | --- | --- |
 | Every old token is still there | compatible |
@@ -146,7 +151,14 @@ Before ` :: ` is the probe's name: a method, then the situation in square bracke
 | The old line reads `unguarded` | compatible |
 | The line is new | compatible |
 
-These rows sit in the same tables as the engine's. Their rule starts with `error-contract/`, which an engine can't use.
+These rows sit in the same tables as the engine's. Their rule starts with `error-contract/`, which an engine can't use:
+
+| Rule | When |
+| --- | --- |
+| `error-contract/lost` | The line changed and an old token is missing. |
+| `error-contract/changed` | The line changed in any other way, or its old version reads `unguarded`. |
+| `error-contract/removed` | The line is gone. |
+| `error-contract/added` | The line is new. |
 
 To tell that a method is gone, the driver looks for a row with an `old` declaration and an empty `new` one. The row must name the method or what holds it, with or without a package in front. If two packages have a class of the same name, write the package in the probe's name too.
 

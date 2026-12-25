@@ -91,6 +91,17 @@ class Attribution(ReleaseTest):
         self.assertIn(f"<code>{first[:12]} drop &#124; list (&#35;12)</code>", summary)
         self.assertIn("<code>unattributed</code>", summary)
 
+    def test_lost_error_names_the_commit_that_lost_it(self):
+        self.configure(extra='error_contracts = "errors.txt"\n')
+        files = {"api.txt": "get: f()\n", "errors.txt": "get [x] :: A > B\n"}
+        self.release("v4.2.0", files)
+        self.start_line()
+        self.commit(files | {"errors.txt": "get [x] :: N > A > B\n"})
+        last = self.commit(files | {"errors.txt": "get [x] :: N > B\n"})
+        self.assertEqual(self.compare_release(), 0)
+        self.assertEqual(self.rows(), [("get [x]", "error-contract/lost", "breaking")])
+        self.assertEqual(self.commits(), {"get [x]": last})
+
     def test_carriage_return_in_a_subject_stays_in_the_subject(self):
         self.start_line()
         first = self.commit("get: f()\n", subject="drop\rlist")
