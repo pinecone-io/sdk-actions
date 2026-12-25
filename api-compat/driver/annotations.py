@@ -19,7 +19,7 @@ def lines(comparison: Comparison, judgment: Judgment) -> Iterator[str]:
 def _command(level: str, row: Row, comparison: Comparison) -> str:
     message = f"{row.name}: {row.detail or row.rule}"
     position = row.new_position
-    if not position and row.old_position:
+    if not row.new and row.old_position:
         position = row.old_position
         message += f" (declared here in the old commit, {comparison.old.commit})"
     properties = {"title": f"API compatibility: {row.classification}"}

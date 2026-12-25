@@ -78,5 +78,9 @@ class Escaping(unittest.TestCase):
             "::n ::error::forged %250A: r",
         )
 
+    def test_changed_row_never_points_at_its_old_line(self):
+        line = self.annotation(old="f()", new="f(a)", old_position=Position("a.txt", 9))
+        self.assertEqual(line, "::warning title=API compatibility%3A breaking::n: r")
+
     def test_row_without_a_position_is_still_annotated(self):
         self.assertEqual(self.annotation(), "::warning title=API compatibility%3A breaking::n: r")
