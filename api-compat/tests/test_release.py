@@ -62,7 +62,10 @@ class ReleaseRule(ReleaseTest):
             "no reason": self.accept("get\n"),
             "no file": ("--accepted", "missing.txt"),
             "bad version": ("--release-version", "next"),
+            "empty version": ("--release-version", ""),
             "option of the other mode": ("--acknowledged",),
+            "empty --from": ("--from", ""),
+            "empty --baseline": ("--baseline", ""),
         }
         for label, arguments in cases.items():
             with self.subTest(label):
@@ -87,6 +90,15 @@ class Attribution(ReleaseTest):
         self.assertIn("1 unattributed. Commits in between that couldn't be compared: 1.", summary)
         self.assertIn(f"<code>{first[:12]} drop &#124; list (&#35;12)</code>", summary)
         self.assertIn("<code>unattributed</code>", summary)
+
+    def test_carriage_return_in_a_subject_stays_in_the_subject(self):
+        self.start_line()
+        first = self.commit("get: f()\n", subject="drop\rlist")
+        self.commit("get: f()\nput: f()\n")
+        self.assertEqual(self.compare_release(), 0)
+        rows = json.loads(self.json.read_text())["rows"]
+        commits = {row["name"]: row["commit"] for row in rows}
+        self.assertEqual(commits["list"], {"id": first, "subject": "drop\rlist"})
 
     def test_change_walked_back_gives_no_row(self):
         self.start_line()

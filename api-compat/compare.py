@@ -82,7 +82,7 @@ def _parse(arguments: list[str]) -> argparse.Namespace:
         if not value:
             parser.error(f"{name} is required {'with' if options.release else 'without'} --release")
     for name, value in refused.items():
-        if value:
+        if value is not None and value is not False:
             parser.error(f"{name} can't be used {'with' if options.release else 'without'} --release")
     return options
 
@@ -118,7 +118,8 @@ def _compare_release(
     options: argparse.Namespace, comparer: Comparer, repository: Repository
 ) -> tuple[Comparison, Judgment]:
     breaks = accepted.load(options.accepted) if options.accepted else {}
-    publishing = lines.major_of_version(options.release_version) if options.release_version else None
+    version = options.release_version
+    publishing = lines.major_of_version(version) if version is not None else None
     tag = lines.baseline(options.line, lines.load(repository.root), repository.release_tags)
     comparison = comparer.compare_release(tag, options.new)
     return comparison, judge_release(comparison.rows, lines.major_of_tag(tag), publishing, breaks)
