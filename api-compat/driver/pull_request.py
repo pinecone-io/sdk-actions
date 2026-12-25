@@ -51,29 +51,27 @@ class PullRequest:
 class Remote:
     """The repository that hosts the pull request."""
 
-    def __init__(self, clone: Path, url: str, token: str):
+    def __init__(self, clone: Path, server: str, repository: str, token: str):
         self._clone = clone
-        self._url = url
-        self._credentials = _credentials(token) if token else {}
+        self._url = f"{server}/{repository}.git"
+        self._credentials = _credentials(server, token) if token else {}
 
     def sides(self, pull_request: PullRequest) -> tuple[str, str]:
         """Fetch the old and new commits of a pull request, without checking either out."""
         shallow = self._git("rev-parse", "--is-shallow-repository") == "true"
-        pulls = f"refs/pull/{pull_request.number}"
-        wanted = [f"+{pulls}/head:{_HEAD}"]
-        has_merge = bool(self._git("ls-remote", self._url, f"{pulls}/merge"))
-        if has_merge:
-            wanted.append(f"+{pulls}/merge:{_MERGE}")
-        self._fetch(*(["--depth=2"] if shallow else []), refspecs=wanted)
-        head = self._git("rev-parse", "--verify", _HEAD)
-        if has_merge:
+        base = f"refs/heads/{pull_request.base}"
+        head = f"refs/pull/{pull_request.number}/head"
+        test_merge = f"refs/pull/{pull_request.number}/merge"
+        listing = self._git("ls-remote", self._url, base, head, test_merge)
+        tips = {ref: commit for commit, ref in (line.split("\t", 1) for line in listing.splitlines())}
+        if test_merge in tips:
+            self._fetch(*(["--depth=2"] if shallow else []), refspecs=[f"+{test_merge}:{_MERGE}"])
             merge, *parents = self._git("rev-list", "--parents", "--max-count=1", _MERGE).split()
-            # GitHub keeps the last test merge it could make, which can be of an older head.
-            if parents[1:] == [head]:
+            # GitHub keeps the last test merge it could make, which can be of an older head or another base.
+            if parents == [tips.get(base), tips.get(head)]:
                 return parents[0], merge
 
-        wanted = [f"+{pulls}/head:{_HEAD}", f"+refs/heads/{pull_request.base}:{_BASE}"]
-        self._fetch(*(["--unshallow"] if shallow else []), refspecs=wanted)
+        self._fetch(*(["--unshallow"] if shallow else []), refspecs=[f"+{head}:{_HEAD}", f"+{base}:{_BASE}"])
         return self._git("merge-base", _BASE, _HEAD), self._git("rev-parse", "--verify", _HEAD)
 
     def _fetch(self, *options: str, refspecs: list[str]) -> None:
@@ -83,14 +81,14 @@ class Remote:
         return git(self._clone, *arguments, extra_environment=self._credentials)
 
 
-def _credentials(token: str) -> dict[str, str]:
-    """Git settings that send the token, kept out of the command line and off the disk."""
+def _credentials(server: str, token: str) -> dict[str, str]:
+    """Git settings that send the token to the server alone, kept out of the command line and off the disk."""
     first = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
     header = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     # An empty value drops the header that a checkout with saved credentials would also send.
     values = ("", f"AUTHORIZATION: basic {header}")
     settings = {"GIT_CONFIG_COUNT": str(first + len(values))}
     for index, value in enumerate(values, start=first):
-        settings[f"GIT_CONFIG_KEY_{index}"] = "http.extraHeader"
+        settings[f"GIT_CONFIG_KEY_{index}"] = f"http.{server}/.extraheader"
         settings[f"GIT_CONFIG_VALUE_{index}"] = value
     return settings

@@ -56,7 +56,7 @@ Finding those commits needs a full clone with its files, so check out with `fetc
 
 ## Use it in a workflow
 
-The composite action finds a pull request's commits and baseline, runs the comparison, writes the report to the job summary and uploads the rows as `api-compat-<number>`.
+The composite action finds a pull request's commits and baseline, runs the comparison, writes the report to the job summary and uploads the rows as `api-compat-<number>`. [`action.yml`](action.yml) describes the inputs.
 
 ```yaml
 name: api-compat
@@ -83,18 +83,20 @@ jobs:
           fail-on-breaking: true
 ```
 
+Without `fail-on-breaking`, the action only reports breaking rows.
+
 Under `pull_request_target` the checkout holds the default branch. The config, the engine and its rules therefore come from there, and a pull request can't change the check that judges it. Never check out the pull request in this job. The action fetches its commits as git objects and doesn't check them out.
 
 | Pull request | Old side | New side |
 | --- | --- | --- |
-| GitHub's test merge holds its latest commit | The merge's first parent | The test merge |
-| It has conflicts, or the test merge is of an older commit | The merge base | The latest commit |
+| GitHub's test merge joins its latest commit to the current tip of its base branch | The merge's first parent | The test merge |
+| It has conflicts, or the test merge is of an older commit, an older base or another base branch | The merge base | The latest commit |
 
 The action annotates each breaking and review row at its line on the new side. A removed declaration points at its old line and names the old commit. A breaking row that fails the run is an error, and every other annotation is a warning. GitHub shows only the first ten errors and the first ten warnings of a step, so breaking rows come first and the summary has them all.
 
 The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
 
-For a release, set `release-line` and check out with `fetch-depth: 0`:
+For a release, set `release-line`. The action compares the checked-out commit, so check out the commit being published, with `fetch-depth: 0`:
 
 ```yaml
       - uses: pinecone-io/sdk-actions/api-compat@<full sha>
