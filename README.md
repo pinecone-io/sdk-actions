@@ -6,6 +6,7 @@ Shared GitHub Actions and reusable workflows for Pinecone SDK repos. Each action
 
 | Action | Status | Purpose |
 | --- | --- | --- |
+| [`api-compat`](api-compat/README.md) | In development | Lists what a change does to an SDK's public API and which differences break callers. |
 | `postmortem` | In development | After a merged bug fix, proposes a check that would catch its whole class of bug. |
 
 ## Layout
