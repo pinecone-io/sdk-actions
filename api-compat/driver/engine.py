@@ -32,6 +32,11 @@ class Row:
     new: str
     detail: str
 
+    @property
+    def key(self) -> tuple[str, str]:
+        """Identifies the row among comparisons that share an old tree."""
+        return self.name, self.rule
+
 
 def run(command: tuple[str, ...], root: Path, old: Path, new: Path) -> list[Row]:
     """The differences between two exported trees, sorted."""

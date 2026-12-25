@@ -7,6 +7,7 @@ import tempfile
 from functools import cached_property
 from pathlib import Path
 
+from driver.attribution import Commit
 from driver.errors import CannotRun
 from driver.unpack import unpack
 
@@ -33,7 +34,10 @@ class Repository:
     so the clone and its refs never change.
     """
 
-    def __init__(self, root: Path, publishing_repository: str, scratch: Path):
+    def __init__(self, root: Path, publishing_repository: str, scratch: Path, with_history: bool = False):
+        if with_history and git(root, "rev-parse", "--is-shallow-repository") == "true":
+            raise CannotRun("this clone is shallow, so its history can't say which commit made a change")
+        self._depth = () if with_history else ("--depth=1",)
         self.root = root
         self._publishing_url = f"https://github.com/{publishing_repository}.git"
         self._scratch = scratch
@@ -65,8 +69,21 @@ class Repository:
         if tag not in self.release_tags:
             raise CannotRun(f"{self._publishing_url} has no tag {tag}")
         ref = f"refs/tags/{tag}"
-        git(self._releases, "fetch", "--quiet", "--no-tags", "--depth=1", self._publishing_url, f"+{ref}:{ref}")
+        git(self._releases, "fetch", "--quiet", "--no-tags", *self._depth, self._publishing_url, f"+{ref}:{ref}")
         return git(self._releases, "rev-parse", "--verify", f"{ref}^{{commit}}")
+
+    def history(self, baseline: str, commit: str) -> tuple[str | None, list[Commit]]:
+        """The first-parent commits since `commit` left the baseline's history, oldest first.
+
+        They come with the commit they start from, or None if the two share no history.
+        """
+        options = ("--first-parent", "--reverse", "--no-commit-header", "--format=%H%x00%P%x00%s")
+        listing = git(self._scratch, "rev-list", *options, commit, f"^{baseline}")
+        entries = [line.split("\0", 2) for line in listing.split("\n") if line]
+        if not entries:
+            return commit, []
+        start = entries[0][1].partition(" ")[0]
+        return start or None, [Commit(id, subject) for id, _, subject in entries]
 
     def export(self, commit: str, destination: Path) -> None:
         destination.mkdir()
@@ -87,12 +104,10 @@ class Repository:
 
 
 def git(directory: Path, *arguments: str) -> str:
-    result = subprocess.run(
-        ["git", *arguments], cwd=directory, env=_environment(), capture_output=True, text=True, errors="replace"
-    )
+    result = subprocess.run(["git", *arguments], cwd=directory, env=_environment(), capture_output=True)
     if result.returncode:
-        raise CannotRun(f"git {arguments[0]} failed: {result.stderr.strip()}")
-    return result.stdout.strip()
+        raise CannotRun(f"git {arguments[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout.decode(errors="replace").strip()
 
 
 def _environment() -> dict[str, str]:
