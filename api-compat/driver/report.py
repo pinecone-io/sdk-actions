@@ -1,8 +1,10 @@
 """Writes the Markdown summary and the JSON rows."""
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from operator import attrgetter
 
+from driver.attribution import Commit
 from driver.comparison import Comparison
 from driver.engine import BREAKING, COMPATIBLE, REVIEW, Row
 from driver.judgment import Judgment
@@ -33,13 +35,20 @@ def markdown(comparison: Comparison, judgment: Judgment, cannot_see: tuple[str, 
             for label, side in (("Old", comparison.old), ("New", comparison.new), ("Baseline", comparison.baseline))
         ),
         "",
-        f"**{len(breaking)} breaking, {len(review)} review, {len(compatible)} compatible.** "
-        f"{_dropped(comparison.never_released)}",
+        " ".join(
+            [
+                f"**{len(breaking)} breaking, {len(review)} review, {len(compatible)} compatible.**",
+                *_dropped(comparison.never_released),
+                *_unattributed(comparison),
+            ]
+        ),
         "",
         judgment.explanation,
         "",
     ]
-    tables = _Tables()
+    if judgment.stale:
+        lines += ["### Stale accepted entries", "", *(f"- {_code(name)}" for name in judgment.stale), ""]
+    tables = _Tables(_columns(comparison, judgment))
     for title, rows in judgment.breaking_groups:
         tables.add(title, rows)
     tables.add("Review", review)
@@ -59,31 +68,63 @@ def could_not_run(reason: str) -> str:
     )
 
 
-def rows_json(comparison: Comparison) -> str:
+def rows_json(comparison: Comparison, judgment: Judgment) -> str:
     document = {
         "schema": 1,
         "old": vars(comparison.old),
         "new": vars(comparison.new),
         "baseline": vars(comparison.baseline),
         "never_released": comparison.never_released,
-        "rows": [_as_json(row) for row in comparison.rows],
+        "stale_accepted": judgment.stale,
+        "rows": [_as_json(row, comparison, judgment) for row in comparison.rows],
     }
     return json.dumps(document, indent=2) + "\n"
 
 
-def _as_json(row: Row) -> dict[str, str]:
+def _as_json(row: Row, comparison: Comparison, judgment: Judgment) -> dict[str, object]:
     values = dict(vars(row))
     values["class"] = values.pop("classification")
+    if comparison.attribution:
+        commit = comparison.attribution.commits.get(row.key)
+        values["commit"] = commit and vars(commit)
+        values["accepted"] = judgment.accepted.get(row.name)
     return values
 
 
-def _dropped(count: int) -> str:
+def _dropped(count: int | None) -> list[str]:
+    if count is None:
+        return []
     rows = "1 more row was" if count == 1 else f"{count} more rows were"
-    return f"{rows} dropped, for something the baseline never had."
+    return [f"{rows} dropped, for something the baseline never had."]
+
+
+def _unattributed(comparison: Comparison) -> list[str]:
+    if not comparison.attribution:
+        return []
+    count = sum(row.key not in comparison.attribution.commits for row in comparison.rows)
+    notes = [f"{count} unattributed."]
+    if comparison.attribution.not_compared:
+        notes.append(f"Commits in between that couldn't be compared: {comparison.attribution.not_compared}.")
+    return notes
+
+
+def _columns(comparison: Comparison, judgment: Judgment) -> dict[str, Callable[[Row], str]]:
+    columns = {name: attrgetter(name.lower()) for name in ("Name", "Rule", "Old", "New", "Detail")}
+    if comparison.attribution:
+        commits = comparison.attribution.commits
+        columns["Commit"] = lambda row: _describe(commits.get(row.key))
+    if judgment.accepted:
+        columns["Accepted because"] = lambda row: judgment.accepted.get(row.name, "")
+    return columns
+
+
+def _describe(commit: Commit | None) -> str:
+    return f"{commit.id[:12]} {commit.subject}" if commit else "unattributed"
 
 
 class _Tables:
-    def __init__(self) -> None:
+    def __init__(self, columns: dict[str, Callable[[Row], str]]) -> None:
+        self._columns = columns
         self.lines: list[str] = []
         self._room = _TABLES_LIMIT
 
@@ -92,10 +133,9 @@ class _Tables:
         if not rows:
             self.lines += ["None.", ""]
             return
-        self.lines += ["| Name | Rule | Old | New | Detail |", "| --- | --- | --- | --- | --- |"]
+        self.lines += [f"| {' | '.join(self._columns)} |", f"|{' --- |' * len(self._columns)}"]
         for index, row in enumerate(rows):
-            cells = (row.name, row.rule, row.old, row.new, row.detail)
-            line = f"| {' | '.join(map(_code, cells))} |"
+            line = f"| {' | '.join(_code(cell(row)) for cell in self._columns.values())} |"
             self._room -= len(line.encode()) + 1
             if self._room < 0:
                 self.lines += ["", f"{len(rows) - index} more rows don't fit here. The JSON file has every row."]

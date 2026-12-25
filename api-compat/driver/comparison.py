@@ -1,11 +1,14 @@
 """Compares two revisions and keeps the rows that concern something released."""
 
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from driver import engine
+from driver import engine, log
+from driver.attribution import Attribution, Key, attribute
 from driver.config import Config
 from driver.engine import Row
+from driver.errors import CannotRun
 from driver.repository import Repository
 
 
@@ -21,7 +24,8 @@ class Comparison:
     new: Revision
     baseline: Revision
     rows: tuple[Row, ...]
-    never_released: int
+    never_released: int | None = None
+    attribution: Attribution | None = None
 
     def of_class(self, classification: str) -> list[Row]:
         return [row for row in self.rows if row.classification == classification]
@@ -52,6 +56,37 @@ class Comparer:
         released = {row.key for row in since_release}
         kept = tuple(row for row in rows if row.key in released)
         return Comparison(*sides, kept, len(rows) - len(kept))
+
+    def compare_release(self, baseline: str, new: str) -> Comparison:
+        """Compare a release with what it would replace, and name the commit behind each row."""
+        old_side = Revision(baseline, self._repository.released_commit(baseline))
+        new_side = Revision(new, self._repository.commit(new))
+        trees = self._workspace / "old", self._workspace / "new"
+        for side, tree in zip((old_side, new_side), trees):
+            self._repository.export(side.commit, tree)
+        rows = tuple(self._differences(*trees))
+        return Comparison(old_side, new_side, old_side, rows, attribution=self._attribute(rows, old_side, new_side))
+
+    def _attribute(self, rows: tuple[Row, ...], baseline: Revision, new: Revision) -> Attribution:
+        keys = {row.key for row in rows}
+        start, history = self._repository.history(baseline.commit, new.commit)
+        if start is None:
+            log.say(f"{baseline.name} and {new.name} share no history, so no row can be attributed")
+            return Attribution({}, 0)
+
+        def rows_at(commit: str) -> set[Key] | None:
+            if commit in (baseline.commit, new.commit):
+                return keys if commit == new.commit else set()
+            with tempfile.TemporaryDirectory(dir=self._workspace) as directory:
+                tree = Path(directory) / commit
+                try:
+                    self._repository.export(commit, tree)
+                    return {row.key for row in self._differences(self._workspace / "old", tree)}
+                except CannotRun as error:
+                    log.say(f"can't compare {commit}: {error}")
+                    return None
+
+        return attribute(keys, start, history, rows_at)
 
     def _differences(self, old: Path, new: Path) -> list[Row]:
         return engine.run(self._config.engine, self._repository.root, old, new)
