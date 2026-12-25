@@ -23,10 +23,11 @@ inputs:
     default: HEAD
   release-version:
     description: >-
-      The version being published, as X.Y.Z. Used with release-line. Without it,
-      breaking rows are reported and don't fail the run.
+      The version being published, as X.Y.Z. Used with release-line. Leave it
+      out, or set it to none, to report breaking rows without failing the run.
+      An empty value fails the run, so an unset variable can't skip the check.
     required: false
-    default: ""
+    default: none
   accepted:
     description: The accepted-breaks file. Used with release-line.
     required: false
@@ -66,7 +67,7 @@ runs:
         args=("--summary=${GITHUB_STEP_SUMMARY}" "--json=${ROWS}")
         if [ -n "${RELEASE_LINE}" ]; then
           args+=(--release "--line=${RELEASE_LINE}" "--to=${RELEASE_TO}")
-          if [ -n "${RELEASE_VERSION}" ]; then args+=("--release-version=${RELEASE_VERSION}"); fi
+          if [ "${RELEASE_VERSION}" != none ]; then args+=("--release-version=${RELEASE_VERSION}"); fi
           if [ -n "${ACCEPTED}" ]; then args+=("--accepted=${ACCEPTED}"); fi
         else
           args+=("--from=${OLD}" "--to=${NEW}" "--baseline=${BASELINE}")
