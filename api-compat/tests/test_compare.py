@@ -174,6 +174,9 @@ class Baseline(RepositoryTest):
         new = self.commit("get: f()\nput: f()\n")
         self.compare("--from", old, "--to", new, "--baseline", "v1.0.0")
         self.assertEqual(self.rows(), [("put", "added", "compatible")])
+        self.assertEqual(json.loads(self.json.read_text())["dropped"], 1)
+        self.assertIn("1 more row was dropped, because its name doesn't differ", self.summary.read_text())
+        self.assertIn("1 dropped because the name doesn't differ", self.log)
 
 
 class Report(RepositoryTest):

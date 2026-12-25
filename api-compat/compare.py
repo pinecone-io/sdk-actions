@@ -86,7 +86,7 @@ def _print_rows(comparison: Comparison) -> None:
     for row in comparison.rows:
         if row.classification != COMPATIBLE:
             log.say(f"{row.classification}: {' '.join(row.name.split())} ({' '.join(row.rule.split())})")
-    log.say(f"{len(comparison.rows)} rows, {comparison.never_released} dropped as never released")
+    log.say(f"{len(comparison.rows)} rows, {comparison.dropped} dropped because the name doesn't differ from the baseline")
 
 
 if __name__ == "__main__":

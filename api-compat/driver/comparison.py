@@ -1,4 +1,4 @@
-"""Compares two revisions and keeps the rows that concern something released."""
+"""Compares two revisions and keeps the rows whose name differs from the baseline."""
 
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -21,7 +21,7 @@ class Comparison:
     new: Revision
     baseline: Revision
     rows: tuple[Row, ...]
-    never_released: int
+    dropped: int
 
     def of_class(self, classification: str) -> list[Row]:
         return [row for row in self.rows if row.classification == classification]

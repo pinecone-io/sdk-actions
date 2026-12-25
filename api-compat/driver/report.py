@@ -34,7 +34,7 @@ def markdown(comparison: Comparison, judgment: Judgment, cannot_see: tuple[str, 
         ),
         "",
         f"**{len(breaking)} breaking, {len(review)} review, {len(compatible)} compatible.** "
-        f"{_dropped(comparison.never_released)}",
+        f"{_dropped(comparison.dropped)}",
         "",
         judgment.explanation,
         "",
@@ -72,7 +72,7 @@ def rows_json(comparison: Comparison) -> str:
         "old": vars(comparison.old),
         "new": vars(comparison.new),
         "baseline": vars(comparison.baseline),
-        "never_released": comparison.never_released,
+        "dropped": comparison.dropped,
         "rows": [_as_json(row) for row in comparison.rows],
     }
     return json.dumps(document, indent=2) + "\n"
@@ -85,8 +85,9 @@ def _as_json(row: Row) -> dict[str, str]:
 
 
 def _dropped(count: int) -> str:
-    rows = "1 more row was" if count == 1 else f"{count} more rows were"
-    return f"{rows} dropped, for something the baseline never had."
+    if count == 1:
+        return "1 more row was dropped, because its name doesn't differ from the baseline."
+    return f"{count} more rows were dropped, because their names don't differ from the baseline."
 
 
 class _Tables:
