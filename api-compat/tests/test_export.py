@@ -70,6 +70,13 @@ class Unpack(unittest.TestCase):
         tree = self.unpack(("a", LINK, "d/file"), ("d/file", b"text"))
         self.assertEqual((tree / "a").read_text(), "text")
 
+    def test_stream_is_read_to_its_end(self):
+        stream = io.BytesIO(bytes(3 * tarfile.RECORDSIZE))
+        tree = self.outside / "tree"
+        tree.mkdir()
+        unpack(stream, tree)
+        self.assertEqual(stream.read(), b"")
+
     def test_nothing_is_executable(self):
         self.assertFalse((self.unpack(("run", b"#!/bin/sh\n")) / "run").stat().st_mode & 0o111)
 

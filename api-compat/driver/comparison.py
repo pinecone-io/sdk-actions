@@ -1,13 +1,13 @@
-"""Compares two revisions and keeps the rows that concern something released."""
+"""Compares two revisions and keeps the rows whose name differs from the baseline."""
 
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from driver import engine, log
 from driver.attribution import Attribution, Key, attribute
 from driver.config import Config
-from driver.engine import Row
+from driver.engine import BREAKING, COMPATIBLE, REVIEW, Row
 from driver.errors import CannotRun
 from driver.repository import Repository
 
@@ -24,7 +24,7 @@ class Comparison:
     new: Revision
     baseline: Revision
     rows: tuple[Row, ...]
-    never_released: int | None = None
+    dropped: int | None = None
     attribution: Attribution | None = None
 
     def of_class(self, classification: str) -> list[Row]:
@@ -38,7 +38,7 @@ class Comparer:
         self._workspace = workspace
 
     def compare_change(self, old: str, new: str, baseline: str) -> Comparison:
-        """Compare the two sides of a change, dropping rows for what `baseline` never had."""
+        """Compare the two sides of a change, as seen by callers of `baseline`."""
         sides = (
             Revision(old, self._repository.commit(old)),
             Revision(new, self._repository.commit(new)),
@@ -53,8 +53,7 @@ class Comparer:
         old_tree, new_tree, baseline_tree = (trees[side.commit] for side in sides)
         rows = self._differences(old_tree, new_tree)
         since_release = rows if baseline_tree == old_tree else self._differences(baseline_tree, new_tree)
-        released = {row.key for row in since_release}
-        kept = tuple(row for row in rows if row.key in released)
+        kept = _affecting_release(rows, since_release)
         return Comparison(*sides, kept, len(rows) - len(kept))
 
     def compare_release(self, baseline: str, new: str) -> Comparison:
@@ -90,3 +89,20 @@ class Comparer:
 
     def _differences(self, old: Path, new: Path) -> list[Row]:
         return engine.run(self._config.engine, self._repository.root, old, new)
+
+
+def _affecting_release(rows: list[Row], since_release: list[Row]) -> tuple[Row, ...]:
+    """Keep the rows whose name also differs from the release.
+
+    A breaking row becomes a review row when the name's differences from the
+    release are all compatible.
+    """
+    changed = {row.name for row in since_release}
+    incompatible = {row.name for row in since_release if row.classification != COMPATIBLE}
+    return tuple(
+        replace(row, classification=REVIEW)
+        if row.classification == BREAKING and row.name not in incompatible
+        else row
+        for row in rows
+        if row.name in changed
+    )

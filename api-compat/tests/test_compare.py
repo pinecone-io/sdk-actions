@@ -94,6 +94,17 @@ class ExitCodes(RepositoryTest):
     def test_unwritable_report(self):
         self.summary = self.directory / "missing/summary.md"
         self.assertEqual(self.compare_to("get: f()\nlist: ?f()\n"), 2)
+        self.assertFalse(self.json.exists())
+
+    def test_long_failure_stays_under_githubs_limit(self):
+        script = "import sys; sys.exit('first\\n' + ('<' * 290 + '\\n') * 4000 + 'last')"
+        self.configure(engine=(sys.executable, "-c", script))
+        self.assertEqual(self.compare_to(""), 2)
+        summary = self.summary.read_text()
+        self.assertLess(len(summary.encode()), 1024 * 1024)
+        self.assertIn("first\n", summary)
+        self.assertIn("The rest doesn't fit here", summary)
+        self.assertIn("last", self.log)
 
 
 class Baseline(RepositoryTest):
@@ -125,20 +136,53 @@ class Baseline(RepositoryTest):
         self.release("v1.0.0", "get: f()\n")
         self.assertEqual(self.compare("--from", "nope", "--to", "v1.0.0", "--baseline", "v1.0.0"), 2)
 
-    def test_never_released_names_are_dropped_and_counted(self):
+    def test_never_released_name_is_dropped_once_gone_and_for_review_until_then(self):
         self.release("v1.0.0", "get: f()\n")
         old = self.commit("get: f()\nput: f()\nlist: f()\n")
         new = self.commit("get: f()\nlist: f(a)\n")
         self.assertEqual(self.compare("--from", old, "--to", new, "--baseline", "v1.0.0", "--fail-on-breaking"), 0)
-        self.assertEqual(self.rows(), [])
-        self.assertIn("2 more rows were dropped", self.summary.read_text())
+        self.assertEqual(self.rows(), [("list", "changed", "review")])
+        self.assertIn("1 more row was dropped", self.summary.read_text())
 
-    def test_released_name_with_another_rule_is_dropped(self):
+    def test_break_is_kept_when_its_rule_differs_against_the_release(self):
+        self.release("v1.0.0", "get: f()\n")
+        old = self.commit("get: f(a=1)\n")
+        new = self.commit("get: f(a)\n")
+        self.assertEqual(self.compare("--from", old, "--to", new, "--baseline", "v1.0.0", "--fail-on-breaking"), 1)
+        self.assertEqual(self.rows(), [("get", "now-required", "breaking")])
+
+    def test_break_that_is_compatible_with_the_release_is_for_review(self):
+        self.release("v1.0.0", "get: f()\n")
+        old = self.commit("get: f(a=1|2)\n")
+        new = self.commit("get: f(a=1)\n")
+        self.assertEqual(self.compare("--from", old, "--to", new, "--baseline", "v1.0.0", "--fail-on-breaking"), 0)
+        self.assertEqual(self.rows(), [("get", "changed", "review")])
+        self.assertIn("### Review (1)", self.summary.read_text())
+
+    def test_shallow_and_partial_clones_can_fetch_a_tag_from_their_own_history(self):
+        self.release("v1.0.0", {"api.txt": "get: f()\n", "same": "same\n"})
+        self.commit({"api.txt": "get: f(a)\n", "same": "same\n"}, self.published)
+        self.commit({"api.txt": "get: f(b)\n", "same": "same\n"}, self.published)
+        self.git("config", "uploadpack.allowFilter", "true", repository=self.published)
+        for option in ("--depth=1", "--depth=2", "--filter=blob:none"):
+            with self.subTest(option):
+                self.clone = self.directory / option
+                url = "https://github.com/acme/widgets.git"
+                self.git("clone", "--quiet", "--no-tags", option, url, str(self.clone), repository=self.directory)
+                self.configure()
+                code = self.compare("--from", "v1.0.0", "--to", "HEAD", "--baseline", "v1.0.0")
+                self.assertEqual(code, 0, self.log)
+                self.assertEqual(self.rows(), [("get", "changed", "breaking")])
+
+    def test_name_back_at_its_released_declaration_is_dropped(self):
         self.release("v1.0.0", "get: f()\n")
         old = self.commit("get: f(a)\n")
         new = self.commit("get: f()\nput: f()\n")
         self.compare("--from", old, "--to", new, "--baseline", "v1.0.0")
         self.assertEqual(self.rows(), [("put", "added", "compatible")])
+        self.assertEqual(json.loads(self.json.read_text())["dropped"], 1)
+        self.assertIn("1 more row was dropped, because its name doesn't differ", self.summary.read_text())
+        self.assertIn("1 dropped because the name doesn't differ", self.log)
 
 
 class Report(RepositoryTest):

@@ -29,7 +29,11 @@ class Position:
 
 @dataclass(frozen=True)
 class Row:
-    """One difference between two trees. `name` and `rule` identify it."""
+    """One difference between two trees.
+
+    `name` is what changed, and is the same whichever trees are compared. `rule`
+    is the kind of edit, so it depends on the old tree.
+    """
 
     name: str
     rule: str
@@ -42,6 +46,7 @@ class Row:
 
     @property
     def key(self) -> tuple[str, str]:
+        """Identifies the row among comparisons that share an old tree."""
         return self.name, self.rule
 
 
