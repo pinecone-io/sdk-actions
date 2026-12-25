@@ -3,7 +3,7 @@
 import json
 import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from driver import log
@@ -19,7 +19,7 @@ _POSITIONS = {"old_position", "new_position"}
 _WITHHELD_VARIABLES = ("ACTIONS_", "GH_", "GITHUB_", "INPUT_")
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True)
 class Position:
     """A line of a file, whose path is relative to the tree's root."""
 
@@ -75,7 +75,10 @@ def _rows(output: bytes) -> list[Row]:
         raise CannotRun(f"the engine's output isn't JSON: {error}") from None
     if not isinstance(values, list):
         raise CannotRun("the engine's output isn't a JSON array of rows")
-    return sorted({_row(value) for value in values}, key=_order)
+    unique = {}
+    for row in sorted(map(_row, values), key=_order):
+        unique.setdefault(replace(row, old_position=None, new_position=None), row)
+    return list(unique.values())
 
 
 def _order(row: Row) -> tuple:

@@ -1,3 +1,5 @@
+import json
+import sys
 import unittest
 
 from driver import annotations
@@ -41,6 +43,19 @@ class Annotations(RepositoryTest):
     def test_moved_declaration_gives_no_row(self):
         self.annotate("\n\nput: f()\nget: f()\n\nlist: ?f()\n")
         self.assertEqual((self.rows(), self.annotations), ([], []))
+
+    def test_declaration_in_two_files_gives_one_row(self):
+        def row(file):
+            texts = {"name": "get", "rule": "removed", "class": "breaking", "old": "f()", "new": "", "detail": ""}
+            return texts | {"old_position": {"file": file, "line": 1}}
+
+        for files in (["a.txt", "b.txt"], ["b.txt", "a.txt"]):
+            with self.subTest(files):
+                output = json.dumps([row(file) for file in files])
+                self.configure(engine=(sys.executable, "-c", f"print({output!r})"))
+                self.annotate("")
+                self.assertEqual(self.rows(), [("get", "removed", "breaking")])
+                self.assertIn("file=a.txt,", self.annotations[0])
 
     def test_nothing_is_printed_unless_asked(self):
         self.compare("--from", self.old, "--to", self.commit(""), "--baseline", "v1.0.0")
