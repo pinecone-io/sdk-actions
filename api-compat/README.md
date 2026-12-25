@@ -96,15 +96,23 @@ The action annotates each breaking and review row at its line on the new side. A
 
 The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
 
-For a release, set `release-line`. The action compares the checked-out commit, so check out the commit being published, with `fetch-depth: 0`:
+For a release, check out the default branch with its full history, and name the commit being published:
 
 ```yaml
+      - uses: actions/checkout@<full sha>
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: pinecone-io/sdk-actions/api-compat@<full sha>
         with:
           release-line: 4.x
+          release-to: <the commit being published>
           release-version: 4.2.0
           accepted: api-compat/accepted-4.x.txt
 ```
+
+The engine, the config, the list of release lines and the accepted breaks come from that checkout. An older line's branch may have no copy of them, or an old one, and the action never reads it. Without `release-to`, the action compares `HEAD`.
 
 ## Configure a repo
 

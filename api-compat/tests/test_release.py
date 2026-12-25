@@ -73,6 +73,24 @@ class ReleaseRule(ReleaseTest):
         self.assertEqual(self.compare_release(line="6.x"), 2)
 
 
+class OlderLine(ReleaseTest):
+    """The revision being released brings its own copy of the settings, or none."""
+
+    def test_settings_come_from_the_checkout(self):
+        self.start_line()
+        stale = {
+            ".github/release-lines.toml": '[lines."3.x"]\nbranch = "main"\n',
+            "api-compat/config.toml": 'engine = ["false"]\npublishing_repository = "acme/gone"\n',
+        }
+        for label, settings in {"no settings": {}, "stale settings": stale}.items():
+            with self.subTest(label):
+                self.commit({"api.txt": "list: f()\n"} | settings)
+                self.assertEqual(self.compare_release("--release-version", "4.2.0"), 1, self.log)
+                self.assertEqual(self.rows(), [("get", "removed", "breaking")])
+                self.assertEqual(self.compare_release(line="3.x"), 2)
+                self.assertIn("doesn't list the line 3.x", self.log)
+
+
 class Attribution(ReleaseTest):
     def commits(self):
         rows = json.loads(self.json.read_text())["rows"]
