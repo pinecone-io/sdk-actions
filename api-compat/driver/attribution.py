@@ -26,7 +26,10 @@ def attribute(
     history: list[Commit],
     rows_at: Callable[[str], set[Key] | None],
 ) -> Attribution:
-    """Find the first commit in `history`, oldest first, whose rows include each key.
+    """Find the first commit in `history`, oldest first, that introduced each key.
+
+    A commit introduces a key that its rows include and the rows of the commit
+    before it, which must have been compared, don't.
 
     `start` is the commit before the history. `rows_at` gives the rows between
     the baseline and a commit, or None for a commit that can't be compared.
@@ -35,7 +38,6 @@ def attribute(
     commits = {}
     not_compared = 0
     before = rows_at(start) if waiting else set()
-    waiting -= before or set()
     for commit in history:
         if not waiting:
             break
@@ -43,7 +45,8 @@ def attribute(
         if present is None:
             not_compared += 1
         elif before is not None:
-            commits |= dict.fromkeys(waiting & present, commit)
-        waiting -= present or set()
+            introduced = waiting & present - before
+            commits |= dict.fromkeys(introduced, commit)
+            waiting -= introduced
         before = present
     return Attribution(commits, not_compared)

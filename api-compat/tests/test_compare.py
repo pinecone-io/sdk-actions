@@ -90,6 +90,9 @@ class ExitCodes(RepositoryTest):
 
     def test_bad_arguments(self):
         self.assertEqual(self.compare("--from", self.old), 2)
+        for option in ("--line", "--release-version", "--accepted"):
+            with self.subTest(option):
+                self.assertEqual(self.compare_to("get: f()\nlist: ?f()\n", option, ""), 2)
 
     def test_unwritable_report(self):
         self.summary = self.directory / "missing/summary.md"
