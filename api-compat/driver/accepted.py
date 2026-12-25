@@ -8,7 +8,7 @@ from driver.errors import CannotRun
 def load(path: Path) -> dict[str, str]:
     """The reason for each accepted name."""
     reasons = {}
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue

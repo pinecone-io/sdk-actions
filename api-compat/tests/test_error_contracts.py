@@ -86,6 +86,10 @@ class Compare(unittest.TestCase):
         rows = self.rows("timeout [slow server] :: Error\n", "", ["Client.timeout"])
         self.assertEqual(rows, [("timeout [slow server]", "removed", "breaking")])
 
+    def test_byte_order_mark_changes_nothing(self):
+        self.assertEqual(self.rows("\ufeff" + GET, GET), [])
+        self.assertEqual(self.rows(GET, "\ufeff" + GET), [])
+
     def test_unreadable_line_cannot_run(self):
         for text in ("Client.get [x]\n", " :: Error\n", ":: Error :: A\n"):
             with self.subTest(text), self.assertRaisesRegex(CannotRun, "write a probe as"):

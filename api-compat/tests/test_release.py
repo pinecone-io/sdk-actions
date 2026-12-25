@@ -41,6 +41,10 @@ class ReleaseRule(ReleaseTest):
         self.assertIn("### Accepted (1)", summary)
         self.assertIn("replaced by list - see the notes", summary)
 
+    def test_byte_order_mark_in_the_accepted_file_changes_nothing(self):
+        entry = self.accept("\ufeffget - replaced by list\n")
+        self.assertEqual(self.compare_release("--release-version", "4.2.0", *entry), 0)
+
     def test_higher_major_version_passes_and_lists_the_rows(self):
         self.assertEqual(self.compare_release("--release-version", "5.0.0"), 0)
         self.assertIn("### Breaking, needs a migration-guide entry (1)", self.summary.read_text())

@@ -29,7 +29,7 @@ class Probe:
 def load(tree: Path, file: str) -> dict[str, Probe] | None:
     """The probes in a tree's contract file, by name, or None if the tree has no such file."""
     try:
-        text = (tree / file).read_text(encoding="utf-8")
+        text = (tree / file).read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return None
     except UnicodeDecodeError:
