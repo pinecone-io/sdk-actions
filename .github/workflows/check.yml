@@ -89,6 +89,19 @@ jobs:
         with:
           release-line: 1.x
 
+      - name: Try to publish an empty version
+        id: empty
+        continue-on-error: true
+        uses: ./sdk-actions/api-compat
+        with:
+          release-line: 1.x
+          release-version: ""
+
+      - name: Check that the empty version stopped it
+        env:
+          OUTCOME: ${{ steps.empty.outcome }}
+        run: test "${OUTCOME}" = failure
+
       - name: Try to publish a minor version
         id: minor
         continue-on-error: true
