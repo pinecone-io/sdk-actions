@@ -119,6 +119,26 @@ jobs:
           test "${OUTCOME}" = failure
           test "$(jq -r '.rows[] | "\(.name) \(.class) \(.commit.subject)"' "${ROWS}")" = "list breaking Remove list"
 
+      - name: Publish the commit before the break
+        uses: ./sdk-actions/api-compat
+        with:
+          release-line: 1.x
+          release-to: HEAD~1
+          release-version: 1.1.0
+
+      - name: Try to publish an empty commit name
+        id: nothing
+        continue-on-error: true
+        uses: ./sdk-actions/api-compat
+        with:
+          release-line: 1.x
+          release-to: ""
+
+      - name: Check that the empty name stopped it
+        env:
+          OUTCOME: ${{ steps.nothing.outcome }}
+        run: test "${OUTCOME}" = failure
+
       # This repo has no API of its own, so the engine here finds nothing. The
       # step shows that a real pull request's commits are found and exported.
       - name: Use an engine that finds nothing
