@@ -88,7 +88,7 @@ Every row has these keys, and each value is a string:
 | `review` | It might, depending on use, or the engine can't tell. |
 | `compatible` | Neither. |
 
-A row with a missing or unknown key ends the run with exit 2. So does output that isn't JSON.
+A row with a missing or unknown key, an empty `name` or `rule`, or any other `class` ends the run with exit 2. So does output that isn't a JSON array.
 
 The driver may run the engine more than once, on different pairs of trees. It removes variables that start with `ACTIONS_`, `GH_`, `GITHUB_` or `INPUT_` from the engine's environment.
 
