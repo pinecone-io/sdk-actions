@@ -51,7 +51,7 @@ The baseline is the line's highest `vX.Y.Z` tag in the publishing repository. Pr
 
 Each row names the first commit on the line's first-parent history that introduced it: the row is there at that commit and wasn't at the one before. A row reads `unattributed` when no commit is known to have introduced it. Either it was there before that history starts and never went away, or it first showed up right after a commit that couldn't be compared and never went away and came back.
 
-Finding those commits needs the full history, so check out with `fetch-depth: 0`. It runs the engine once per commit until every row is explained.
+Finding those commits needs a full clone with its files, so check out with `fetch-depth: 0` and no `filter`. It runs the engine once per commit until every row is explained. A row that was already there before the history starts makes it check every commit.
 
 ## Configure a repo
 
@@ -140,7 +140,7 @@ Each revision is exported with `git archive` into an empty temporary directory:
 
 Fetched objects go to a temporary repository, so your clone and its tags don't change.
 
-A shallow or partial clone works. A revision that isn't a published tag is read from the clone alone, so the clone must already have its files.
+A shallow or partial clone works when comparing the two sides of a change. `--release` needs a full clone with its files: a shallow clone ends the run with exit 2, and in a partial clone a commit whose files are missing can't be compared. A revision that isn't a published tag is read from the clone alone, so the clone must already have its files.
 
 ## Test
 
