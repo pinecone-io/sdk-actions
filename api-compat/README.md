@@ -147,8 +147,8 @@ A malformed or duplicate line ends the run with exit 2. So does either of these 
 | Every old token is still there | compatible |
 | An old token is missing | breaking |
 | The line is gone, and so is the method | No row. The engine's row for the method covers it. |
-| The line is gone and the method remains, or the line names no method | breaking |
-| The old line reads `unguarded` | compatible |
+| The old line reads `unguarded`, and it changed or is gone | compatible |
+| Any other line is gone: its method remains, or it names no method | breaking |
 | The line is new | compatible |
 
 These rows sit in the same tables as the engine's. Their rule starts with `error-contract/`, which an engine can't use:
@@ -162,7 +162,7 @@ These rows sit in the same tables as the engine's. Their rule starts with `error
 
 Write a method exactly as the repo's engine prints it, package included. To tell that a method is gone, the driver looks for a `breaking` or `review` row with an `old` declaration and an empty `new` one, named after the method or what holds it. What holds a method is the part of its name before a `.` or a `#`: `widgets.Store` holds both `widgets.Store.fetch` and `widgets.Store#fetch(List)`. With another spelling, removing the method gives an extra breaking row for each of its deleted lines.
 
-A release from before the file existed gives a note in the report and no error rows.
+A baseline or an old side from before the file existed gives a note in the report and no error rows.
 
 ## Write an engine
 
@@ -212,7 +212,7 @@ A position is an object with `file`, a path relative to the root of the tree wit
 | `review` | It might, depending on use, or the engine can't tell. |
 | `compatible` | Neither. |
 
-A row with a missing or unknown key, an empty `name` or `rule`, any other `class` or a position outside the tree ends the run with exit 2. So does output that isn't a JSON array.
+A row with a missing or unknown key, an empty `name` or `rule`, a `rule` that starts with `error-contract/`, any other `class` or a position outside the tree ends the run with exit 2. So does output that isn't a JSON array.
 
 The driver may run the engine more than once, on different pairs of trees. It removes variables that start with `ACTIONS_`, `GH_`, `GITHUB_` or `INPUT_` from the engine's environment.
 
