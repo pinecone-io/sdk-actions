@@ -4,7 +4,7 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from driver import engine, log
+from driver import engine, error_contracts, log
 from driver.attribution import Attribution, Key, attribute
 from driver.config import Config
 from driver.engine import BREAKING, COMPATIBLE, REVIEW, Row
@@ -26,6 +26,7 @@ class Comparison:
     rows: tuple[Row, ...]
     dropped: int | None = None
     attribution: Attribution | None = None
+    notes: tuple[str, ...] = ()
 
     def of_class(self, classification: str) -> list[Row]:
         return [row for row in self.rows if row.classification == classification]
@@ -54,7 +55,8 @@ class Comparer:
         rows = self._differences(old_tree, new_tree)
         since_release = rows if baseline_tree == old_tree else self._differences(baseline_tree, new_tree)
         kept = _affecting_release(rows, since_release)
-        return Comparison(*sides, kept, len(rows) - len(kept))
+        notes = self._missing_contracts((sides[0], old_tree), (sides[2], baseline_tree))
+        return Comparison(*sides, kept, len(rows) - len(kept), notes=notes)
 
     def compare_release(self, baseline: str, new: str) -> Comparison:
         """Compare a release with what it would replace, and name the commit behind each row."""
@@ -64,7 +66,9 @@ class Comparer:
         for side, tree in zip((old_side, new_side), trees):
             self._repository.export(side.commit, tree)
         rows = tuple(self._differences(*trees))
-        return Comparison(old_side, new_side, old_side, rows, attribution=self._attribute(rows, old_side, new_side))
+        attribution = self._attribute(rows, old_side, new_side)
+        notes = self._missing_contracts((old_side, trees[0]))
+        return Comparison(old_side, new_side, old_side, rows, attribution=attribution, notes=notes)
 
     def _attribute(self, rows: tuple[Row, ...], baseline: Revision, new: Revision) -> Attribution:
         keys = {row.key for row in rows}
@@ -88,7 +92,19 @@ class Comparer:
         return attribute(keys, start, history, rows_at)
 
     def _differences(self, old: Path, new: Path) -> list[Row]:
-        return engine.run(self._config.engine, self._repository.root, old, new)
+        rows = engine.run(self._config.engine, self._repository.root, old, new)
+        file = self._config.error_contracts
+        if not file:
+            return rows
+        old_probes, new_probes = (error_contracts.load(tree, file) for tree in (old, new))
+        if old_probes is None:
+            return rows
+        return engine.ordered([*rows, *error_contracts.compare(file, old_probes, new_probes or {}, rows)])
+
+    def _missing_contracts(self, *sides: tuple[Revision, Path]) -> tuple[str, ...]:
+        file = self._config.error_contracts
+        names = dict.fromkeys(side.name for side, tree in sides if file and error_contracts.load(tree, file) is None)
+        return tuple(f"{name} has no {file}, so this report says nothing about changed errors." for name in names)
 
 
 def _affecting_release(rows: list[Row], since_release: list[Row]) -> tuple[Row, ...]:

@@ -41,6 +41,10 @@ class ReleaseRule(ReleaseTest):
         self.assertIn("### Accepted (1)", summary)
         self.assertIn("replaced by list - see the notes", summary)
 
+    def test_byte_order_mark_in_the_accepted_file_changes_nothing(self):
+        entry = self.accept("\ufeffget - replaced by list\n")
+        self.assertEqual(self.compare_release("--release-version", "4.2.0", *entry), 0)
+
     def test_higher_major_version_passes_and_lists_the_rows(self):
         self.assertEqual(self.compare_release("--release-version", "5.0.0"), 0)
         self.assertIn("### Breaking, needs a migration-guide entry (1)", self.summary.read_text())
@@ -73,6 +77,20 @@ class ReleaseRule(ReleaseTest):
         self.assertEqual(self.compare_release(line="6.x"), 2)
 
 
+class FirstErrorContract(ReleaseTest):
+    def test_malformed_file_cannot_run(self):
+        self.configure(extra='error_contracts = "errors.txt"\n')
+        self.start_line()
+        api = {"api.txt": "get: f()\nlist: f()\n"}
+        self.commit(api | {"errors.txt": "get [x] :: A\n"})
+        self.assertEqual(self.compare_release("--release-version", "4.2.0"), 0)
+        self.assertEqual(self.rows(), [])
+        self.assertIn("v4.1.0 has no errors.txt, so", self.summary.read_text())
+        self.commit(api | {"errors.txt": "get :: A\n"})
+        self.assertEqual(self.compare_release("--release-version", "4.2.0"), 2)
+        self.assertIn("add a situation in square brackets", self.log)
+
+
 class Attribution(ReleaseTest):
     def commits(self):
         rows = json.loads(self.json.read_text())["rows"]
@@ -90,6 +108,17 @@ class Attribution(ReleaseTest):
         self.assertIn("1 unattributed. Commits in between that couldn't be compared: 1.", summary)
         self.assertIn(f"<code>{first[:12]} drop &#124; list (&#35;12)</code>", summary)
         self.assertIn("<code>unattributed</code>", summary)
+
+    def test_lost_error_names_the_commit_that_lost_it(self):
+        self.configure(extra='error_contracts = "errors.txt"\n')
+        files = {"api.txt": "get: f()\n", "errors.txt": "get [x] :: A > B\n"}
+        self.release("v4.2.0", files)
+        self.start_line()
+        self.commit(files | {"errors.txt": "get [x] :: N > A > B\n"})
+        last = self.commit(files | {"errors.txt": "get [x] :: N > B\n"})
+        self.assertEqual(self.compare_release(), 0)
+        self.assertEqual(self.rows(), [("get [x]", "error-contract/lost", "breaking")])
+        self.assertEqual(self.commits(), {"get [x]": last})
 
     def test_carriage_return_in_a_subject_stays_in_the_subject(self):
         self.start_line()

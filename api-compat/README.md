@@ -120,9 +120,49 @@ cannot_see = ["Files a program imports directly, not through the package root."]
 | --- | --- |
 | `engine` | The engine's command and arguments. A path is relative to the root of the repo. |
 | `publishing_repository` | The public repository where releases and tags are made. |
+| `error_contracts` | Optional. The error contract file, relative to the root of the repo. |
 | `cannot_see` | Optional. Changes this repo's engine misses, added to the list that ends every report. |
 
 The config and the engine come from the files checked out, never from the revisions being compared.
+
+## Record which errors callers can match
+
+A method's signature rarely says which errors callers can match, so an engine can't see that change. An error contract file records it, one probe per line, and the driver compares the old and new versions as text:
+
+```text
+Client.get [no arguments] :: ArgumentError > WidgetError > Error
+Client.list [no arguments] :: unguarded
+http 404 :: NotFoundError > WidgetError > Error
+```
+
+Before ` :: ` is the probe's name: a method, then the situation in square brackets. After it are the tokens a caller can match. `unguarded` marks a failure the SDK didn't raise on purpose. A line that starts with `#` is a comment. A test in the SDK repo should keep the file current.
+
+A malformed or duplicate line ends the run with exit 2. So does either of these names:
+
+- One that an engine could print, such as `Client.get` or `Map<K, V>.get`. A name must end in a situation, as `Client.get [no arguments]` does, or be two or more plain words with a number among them, such as `http 404`. A plain word has only letters, digits, hyphens and underscores.
+- One that contains ` - `, which ends a name in an accepted-breaks file.
+
+| Old line compared with the new one | Class |
+| --- | --- |
+| Every old token is still there | compatible |
+| An old token is missing | breaking |
+| The line is gone, and so is the method | No row. The engine's row for the method covers it. |
+| The old line reads `unguarded`, and it changed or is gone | compatible |
+| Any other line is gone: its method remains, or it names no method | breaking |
+| The line is new | compatible |
+
+These rows sit in the same tables as the engine's. Their rule starts with `error-contract/`, which an engine can't use:
+
+| Rule | When |
+| --- | --- |
+| `error-contract/lost` | The line changed and an old token is missing. |
+| `error-contract/changed` | The line changed in any other way, or its old version reads `unguarded`. |
+| `error-contract/removed` | The line is gone. |
+| `error-contract/added` | The line is new. |
+
+Write a method exactly as the repo's engine prints it, package included. To tell that a method is gone, the driver looks for a `breaking` or `review` row with an `old` declaration and an empty `new` one, named after the method or what holds it. What holds a method is the part of its name before a `.` or a `#`: `widgets.Store` holds both `widgets.Store.fetch` and `widgets.Store#fetch(List)`. With another spelling, removing the method gives an extra breaking row for each of its deleted lines.
+
+A baseline or an old side from before the file existed gives a note in the report and no error rows.
 
 ## Write an engine
 
@@ -172,7 +212,7 @@ A position is an object with `file`, a path relative to the root of the tree wit
 | `review` | It might, depending on use, or the engine can't tell. |
 | `compatible` | Neither. |
 
-A row with a missing or unknown key, an empty `name` or `rule`, any other `class` or a position outside the tree ends the run with exit 2. So does output that isn't a JSON array.
+A row with a missing or unknown key, an empty `name` or `rule`, a `rule` that starts with `error-contract/`, any other `class` or a position outside the tree ends the run with exit 2. So does output that isn't a JSON array.
 
 The driver may run the engine more than once, on different pairs of trees. It removes variables that start with `ACTIONS_`, `GH_`, `GITHUB_` or `INPUT_` from the engine's environment.
 

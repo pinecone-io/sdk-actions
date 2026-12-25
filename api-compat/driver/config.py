@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from driver.engine import is_inside
 from driver.errors import CannotRun
 
 PATH = "api-compat/config.toml"
@@ -15,6 +16,7 @@ class Config:
     engine: tuple[str, ...]
     publishing_repository: str
     cannot_see: tuple[str, ...] = ()
+    error_contracts: str | None = None
 
 
 def load(root: Path) -> Config:
@@ -37,7 +39,10 @@ def load(root: Path) -> Config:
     cannot_see = values.get("cannot_see", [])
     if not _strings(cannot_see):
         raise CannotRun(f"{PATH}: cannot_see must be a list of strings")
-    return Config(tuple(engine), repository, tuple(cannot_see))
+    contracts = values.get("error_contracts")
+    if contracts is not None and not (isinstance(contracts, str) and is_inside(contracts)):
+        raise CannotRun(f"{PATH}: error_contracts must be a path relative to the root of the repo")
+    return Config(tuple(engine), repository, tuple(cannot_see), contracts)
 
 
 def _strings(value: object) -> bool:

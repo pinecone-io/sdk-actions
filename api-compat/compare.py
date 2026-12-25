@@ -99,7 +99,7 @@ def _run(options: argparse.Namespace) -> int:
     if options.json:
         options.json.write_text(report.rows_json(comparison, judgment), encoding="utf-8")
     if options.summary:
-        summary = report.markdown(comparison, judgment, settings.cannot_see)
+        summary = report.markdown(comparison, judgment, settings)
         options.summary.write_text(summary, encoding="utf-8")
     return int(judgment.fails)
 

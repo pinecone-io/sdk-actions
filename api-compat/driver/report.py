@@ -7,6 +7,7 @@ from operator import attrgetter
 
 from driver.attribution import Commit
 from driver.comparison import Comparison
+from driver.config import Config
 from driver.engine import BREAKING, COMPATIBLE, REVIEW, Row
 from driver.judgment import Judgment
 from driver.log import visible
@@ -15,8 +16,8 @@ NEVER_SEEN = (
     "A default set inside a function body.",
     "Validation, retries, timeouts and the request that goes over the wire.",
     "What a returned object holds at run time, as opposed to its declared type.",
-    "Which errors a method raises, returns or throws, unless its signature says so.",
 )
+_ERRORS_NEVER_SEEN = "Which errors a method raises, returns or throws, unless its signature says so."
 
 # GitHub refuses a job summary over 1 MiB, and the text around the tables or the reason needs room too.
 _BODY_LIMIT = 900_000
@@ -24,7 +25,7 @@ _CELL_LIMIT = 300
 _MARKUP = frozenset("&<>|`*_[]~\\#$@:!")
 
 
-def markdown(comparison: Comparison, judgment: Judgment, cannot_see: tuple[str, ...]) -> str:
+def markdown(comparison: Comparison, judgment: Judgment, config: Config) -> str:
     breaking, review, compatible = (comparison.of_class(name) for name in (BREAKING, REVIEW, COMPATIBLE))
     lines = [
         "## API compatibility",
@@ -46,6 +47,7 @@ def markdown(comparison: Comparison, judgment: Judgment, cannot_see: tuple[str, 
         "",
         judgment.explanation,
         "",
+        *(line for note in comparison.notes for line in (_plain(note), "")),
     ]
     if judgment.stale:
         lines += ["### Stale accepted entries", "", *(f"- {_code(name)}" for name in judgment.stale), ""]
@@ -56,7 +58,9 @@ def markdown(comparison: Comparison, judgment: Judgment, cannot_see: tuple[str, 
     tables.add("Compatible", compatible)
     lines += tables.lines
     lines += ["### What this check can't see", ""]
-    lines += [f"- {_plain(item)}" for item in (*NEVER_SEEN, *cannot_see)]
+    errors = f"An error that no line of {config.error_contracts} records."
+    unseen = (*NEVER_SEEN, errors if config.error_contracts else _ERRORS_NEVER_SEEN, *config.cannot_see)
+    lines += [f"- {_plain(item)}" for item in unseen]
     return "\n".join(lines) + "\n"
 
 
@@ -83,6 +87,7 @@ def rows_json(comparison: Comparison, judgment: Judgment) -> str:
         "new": vars(comparison.new),
         "baseline": vars(comparison.baseline),
         "dropped": comparison.dropped,
+        "notes": comparison.notes,
         "stale_accepted": judgment.stale,
         "rows": [_as_json(row, comparison, judgment) for row in comparison.rows],
     }

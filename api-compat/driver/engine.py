@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -12,6 +13,9 @@ from driver.errors import CannotRun
 BREAKING = "breaking"
 REVIEW = "review"
 COMPATIBLE = "compatible"
+
+ERROR_CONTRACT = "error-contract/"
+"""Starts the rule of a row that comes from the error contract file, not from an engine."""
 
 _CLASSES = (BREAKING, REVIEW, COMPATIBLE)
 _TEXTS = {"name", "rule", "class", "old", "new", "detail"}
@@ -75,8 +79,13 @@ def _rows(output: bytes) -> list[Row]:
         raise CannotRun(f"the engine's output isn't JSON: {error}") from None
     if not isinstance(values, list):
         raise CannotRun("the engine's output isn't a JSON array of rows")
+    return ordered(_row(value) for value in values)
+
+
+def ordered(rows: Iterable[Row]) -> list[Row]:
+    """The rows in a stable order, without any that repeat another except for a position."""
     unique = {}
-    for row in sorted(map(_row, values), key=_order):
+    for row in sorted(rows, key=_order):
         unique.setdefault(replace(row, old_position=None, new_position=None), row)
     return list(unique.values())
 
@@ -99,6 +108,8 @@ def _row(value: object) -> Row:
         raise CannotRun(f"a value in an engine row must be a string: {value!r}")
     if not value["name"] or not value["rule"]:
         raise CannotRun(f"an engine row needs a name and a rule: {value!r}")
+    if value["rule"].startswith(ERROR_CONTRACT):
+        raise CannotRun(f"an engine row's rule can't start with {ERROR_CONTRACT}: {value!r}")
     if value["class"] not in _CLASSES:
         raise CannotRun(f"an engine row's class must be one of {', '.join(_CLASSES)}: {value!r}")
     texts = {name: value[name] for name in _TEXTS - {"class"}}
@@ -114,6 +125,11 @@ def _position(value: object) -> Position | None:
     file, line = value["file"], value["line"]
     if type(line) is not int or line < 1:
         raise CannotRun(f"a line in an engine row must be a whole number from 1: {value!r}")
-    if not isinstance(file, str) or any(part in ("", ".", "..") for part in file.split("/")):
+    if not isinstance(file, str) or not is_inside(file):
         raise CannotRun(f"a file in an engine row must be a path inside the tree: {value!r}")
     return Position(file, line)
+
+
+def is_inside(file: str) -> bool:
+    """Whether a path is relative and can't climb out of the tree."""
+    return not any(part in ("", ".", "..") for part in file.split("/"))
