@@ -21,5 +21,9 @@ class Attribute(unittest.TestCase):
         self.assertEqual(self.attribute("ab", "", None, "a", "ab"), ({"b": "3"}, 1))
         self.assertEqual(self.attribute("a", None, "a"), ({}, 0))
 
+    def test_row_that_goes_away_and_comes_back_names_the_commit_that_brought_it_back(self):
+        self.assertEqual(self.attribute("a", "a", "", "a"), ({"a": "2"}, 0))
+        self.assertEqual(self.attribute("a", "", None, "a", "", "a"), ({"a": "4"}, 1))
+
     def test_stops_once_every_row_is_explained(self):
         self.assertEqual(self.attribute("a", "", "a", None), ({"a": "1"}, 0))
