@@ -87,8 +87,8 @@ Every row has these keys, and each value is a string:
 
 | Key | Meaning |
 | --- | --- |
-| `name` | The public name that changed, such as `Client.get`. The driver matches rows by name, so spell it the same for every pair of trees. |
-| `rule` | The kind of change, such as `removed`. |
+| `name` | The public name that changed, such as `Client.get`. The driver matches rows to the baseline and to accepted entries by name, so spell it the same for every pair of trees. |
+| `rule` | The kind of change, such as `removed`. `--release` finds a row's commit by `name` and `rule` together. |
 | `class` | `breaking`, `review` or `compatible`. |
 | `old` | The declaration on the old side, or empty if the name isn't declared there. |
 | `new` | The declaration on the new side, or empty if the name isn't declared there. |
