@@ -118,9 +118,37 @@ cannot_see = ["Files a program imports directly, not through the package root."]
 | --- | --- |
 | `engine` | The engine's command and arguments. A path is relative to the root of the repo. |
 | `publishing_repository` | The public repository where releases and tags are made. |
+| `error_contracts` | Optional. The error contract file, relative to the root of the repo. |
 | `cannot_see` | Optional. Changes this repo's engine misses, added to the list that ends every report. |
 
 The config and the engine come from the files checked out, never from the revisions being compared.
+
+## Record which errors callers can match
+
+A method's signature rarely says which errors callers can match, so an engine can't see that change. An error contract file records it, one probe per line, and the driver compares the old and new versions as text:
+
+```text
+Client.get [no arguments] :: ArgumentError > WidgetError > Error
+Client.list [no arguments] :: unguarded
+http 404 :: NotFoundError > WidgetError > Error
+```
+
+Before ` :: ` is the probe's name: a method, then the situation in square brackets. After it are the tokens a caller can match. `unguarded` marks a failure the SDK didn't raise on purpose. A line that starts with `#` is a comment. A test in the SDK repo should keep the file current.
+
+| Old line compared with the new one | Class |
+| --- | --- |
+| Every old token is still there | compatible |
+| An old token is missing | breaking |
+| The line is gone, and so is the method | No row. The engine's row for the method covers it. |
+| The line is gone and the method remains, or the line names no method | breaking |
+| The old line reads `unguarded` | compatible |
+| The line is new | compatible |
+
+These rows sit in the same tables as the engine's. Their rule starts with `error-contract/`, which an engine can't use.
+
+To tell that a method is gone, the driver looks for a row with an `old` declaration and an empty `new` one. The row must name the method or what holds it, with or without a package in front. If two packages have a class of the same name, write the package in the probe's name too.
+
+A release from before the file existed gives a note in the report and no error rows.
 
 ## Write an engine
 
