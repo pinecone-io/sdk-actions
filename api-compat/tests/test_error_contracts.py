@@ -168,6 +168,15 @@ class Report(RepositoryTest):
             with self.subTest(name):
                 self.assertEqual(self.compare_files(files, files | {"errors.txt": f"{name} :: Error\n"}), 2)
 
+    def test_first_version_of_the_file_is_read(self):
+        api = {"api.txt": "Client.get: f()\n"}
+        self.release("v1.0.0", api)
+        self.assertEqual(self.compare_files(api, api | {"errors.txt": GET}), 0)
+        self.assertEqual(self.rows(), [])
+        self.assertIn("v1.0.0 has no errors.txt, so", self.summary.read_text())
+        self.assertEqual(self.compare_files(api, api | {"errors.txt": GET + GET}), 2)
+        self.assertIn("listed twice", self.log)
+
     def test_path_outside_the_repo_cannot_run(self):
         self.release("v1.0.0", "Client.get: f()\n")
         for path in ("../errors.txt", "/errors.txt", ""):

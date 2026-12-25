@@ -94,11 +94,12 @@ class Comparer:
     def _differences(self, old: Path, new: Path) -> list[Row]:
         rows = engine.run(self._config.engine, self._repository.root, old, new)
         file = self._config.error_contracts
-        old_probes = error_contracts.load(old, file) if file else None
+        if not file:
+            return rows
+        old_probes, new_probes = (error_contracts.load(tree, file) for tree in (old, new))
         if old_probes is None:
             return rows
-        new_probes = error_contracts.load(new, file) or {}
-        return engine.ordered([*rows, *error_contracts.compare(file, old_probes, new_probes, rows)])
+        return engine.ordered([*rows, *error_contracts.compare(file, old_probes, new_probes or {}, rows)])
 
     def _missing_contracts(self, *sides: tuple[Revision, Path]) -> tuple[str, ...]:
         file = self._config.error_contracts

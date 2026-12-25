@@ -73,6 +73,20 @@ class ReleaseRule(ReleaseTest):
         self.assertEqual(self.compare_release(line="6.x"), 2)
 
 
+class FirstErrorContract(ReleaseTest):
+    def test_malformed_file_cannot_run(self):
+        self.configure(extra='error_contracts = "errors.txt"\n')
+        self.start_line()
+        api = {"api.txt": "get: f()\nlist: f()\n"}
+        self.commit(api | {"errors.txt": "get [x] :: A\n"})
+        self.assertEqual(self.compare_release("--release-version", "4.2.0"), 0)
+        self.assertEqual(self.rows(), [])
+        self.assertIn("v4.1.0 has no errors.txt, so", self.summary.read_text())
+        self.commit(api | {"errors.txt": "get :: A\n"})
+        self.assertEqual(self.compare_release("--release-version", "4.2.0"), 2)
+        self.assertIn("add a situation in square brackets", self.log)
+
+
 class Attribution(ReleaseTest):
     def commits(self):
         rows = json.loads(self.json.read_text())["rows"]
