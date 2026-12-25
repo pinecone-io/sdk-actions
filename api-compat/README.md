@@ -1,0 +1,124 @@
+# API compatibility check
+
+Internal tooling for SDK maintainers. It lists what a change does to an SDK's public API and says which differences break callers.
+
+The driver, `compare.py`, is the same for every SDK. It finds the revisions, runs the repo's own *engine* on them, writes the report and sets the exit code. The engine knows the language.
+
+It needs git and Python 3.11 or later, and no token.
+
+## Compare two revisions
+
+Run it from inside the SDK repo:
+
+```sh
+python3 path/to/api-compat/compare.py --from v4.1.0 --to HEAD --baseline v4.1.0 --summary report.md
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--from`, `--to` | The old and new revisions. A tag the clone doesn't have comes from the publishing repository. |
+| `--baseline` | A release tag. It decides which differences count, as [below](#how-the-baseline-is-used). |
+| `--fail-on-breaking` | Exit 1 when there is a breaking row. |
+| `--acknowledged` | A maintainer accepted the breaking rows, so they don't fail the run. |
+| `--summary`, `--json` | Files to write the report and the rows to. |
+
+| Exit code | When |
+| --- | --- |
+| 0 | The comparison ran and nothing fails it. |
+| 1 | The comparison ran and a breaking row fails it. |
+| 2 | The comparison couldn't run. The summary says why, and no JSON is written. |
+
+## Configure a repo
+
+`api-compat/config.toml`, in the SDK repo:
+
+```toml
+engine = ["scripts/engine.sh"]
+publishing_repository = "acme/widgets"
+cannot_see = ["Files a program imports directly, not through the package root."]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `engine` | The engine's command and arguments. A path is relative to the root of the repo. |
+| `publishing_repository` | The public repository where releases and tags are made. |
+| `cannot_see` | Optional. Changes this repo's engine misses, added to the list that ends every report. |
+
+The config and the engine come from the files checked out, never from the revisions being compared.
+
+## Write an engine
+
+The driver runs `<engine> OLD_DIR NEW_DIR` from the root of the repo. Both are absolute paths to exported source trees, each holding the files committed at one revision.
+
+An engine must:
+
+- Print a JSON array of rows to stdout. Print `[]` when nothing differs.
+- Exit 0 whenever the comparison ran, whatever it found.
+- Exit with any other code when it couldn't run, for example because a tree doesn't compile. Use 2 by convention, and explain on stderr.
+- Never execute anything in either tree, and never write to one. A pull request controls what is in them.
+- Print the same rows for the same trees. The driver sorts them.
+
+Every row has these keys, and each value is a string:
+
+| Key | Meaning |
+| --- | --- |
+| `name` | The public name that changed, such as `Client.get`. The driver matches rows by name, so spell it the same for every pair of trees. |
+| `rule` | The kind of change, such as `removed`. |
+| `class` | `breaking`, `review` or `compatible`. |
+| `old` | The declaration on the old side, or empty if the name isn't declared there. |
+| `new` | The declaration on the new side, or empty if the name isn't declared there. |
+| `detail` | One sentence for the reader, or empty. |
+
+```json
+[
+  {
+    "name": "Client.get",
+    "rule": "removed",
+    "class": "breaking",
+    "old": "def get(self, id: str) -> Item",
+    "new": "",
+    "detail": ""
+  }
+]
+```
+
+| Class | When |
+| --- | --- |
+| `breaking` | Code written against the old side can stop compiling, linking or matching an error, or the same call can send a different request. |
+| `review` | It might, depending on use, or the engine can't tell. |
+| `compatible` | Neither. |
+
+A row with a missing or unknown key, an empty `name` or `rule`, or any other `class` ends the run with exit 2. So does output that isn't a JSON array.
+
+The driver may run the engine more than once, on different pairs of trees. It removes variables that start with `ACTIONS_`, `GH_`, `GITHUB_` or `INPUT_` from the engine's environment.
+
+## How the baseline is used
+
+The driver compares `--from` with `--to`, then the baseline with `--to`, and matches the two by `name`:
+
+| Differences between the baseline and `--to`, for that name | A row between `--from` and `--to` |
+| --- | --- |
+| None | Dropped and counted. |
+| All `compatible` | Kept. A `breaking` row becomes a `review` row, because code written against the release still works. |
+| Any `breaking` or `review` | Kept as it is. |
+
+The rule isn't matched. It describes an edit, so the same new declaration can have one rule against `--from` and another against the baseline.
+
+## How revisions are read
+
+Each revision is exported with `git archive` into an empty temporary directory:
+
+- The export holds what is committed. A revision's `.gitattributes` can't hide a file, rewrite it or start a filter.
+- A path or symlink that leaves the directory ends the run with exit 2.
+- No exported file is executable.
+- A submodule is an empty directory.
+
+Fetched objects go to a temporary repository, so your clone and its tags don't change.
+
+A shallow or partial clone works. A revision that isn't a published tag is read from the clone alone, so the clone must already have its files.
+
+## Test
+
+```sh
+python3 -m unittest discover -s api-compat/tests -t api-compat
+```
