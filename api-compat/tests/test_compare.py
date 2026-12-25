@@ -60,12 +60,18 @@ class ExitCodes(RepositoryTest):
             "unknown class": json.dumps([row | {"class": "Breaking"}]),
             "number for text": json.dumps([row | {"old": 1}]),
             "no name": json.dumps([row | {"name": ""}]),
+            "position outside the tree": json.dumps([row | {"new_position": {"file": "../a", "line": 1}}]),
+            "absolute position": json.dumps([row | {"old_position": {"file": "/a", "line": 1}}]),
+            "line zero": json.dumps([row | {"old_position": {"file": "a", "line": 0}}]),
+            "true for a line": json.dumps([row | {"old_position": {"file": "a", "line": True}}]),
+            "position without a line": json.dumps([row | {"old_position": {"file": "a"}}]),
         }
         for label, output in outputs.items():
             with self.subTest(label):
                 self.configure(engine=(sys.executable, "-c", f"print({output!r})"))
                 self.assertEqual(self.compare_to(""), 2)
                 self.assertRegex(self.log, "engine row|engine's output")
+                self.assertNotIn("bug in the driver", self.log)
 
     def test_engine_that_fails_after_printing_rows_cannot_pass(self):
         self.configure(engine=(sys.executable, "-c", "print('[]'); raise SystemExit(1)"))

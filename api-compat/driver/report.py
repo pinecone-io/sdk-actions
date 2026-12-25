@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from operator import attrgetter
 
 from driver.attribution import Commit
@@ -89,7 +90,7 @@ def rows_json(comparison: Comparison, judgment: Judgment) -> str:
 
 
 def _as_json(row: Row, comparison: Comparison, judgment: Judgment) -> dict[str, object]:
-    values = dict(vars(row))
+    values = asdict(row)
     values["class"] = values.pop("classification")
     if comparison.attribution:
         commit = comparison.attribution.commits.get(row.key)

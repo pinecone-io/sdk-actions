@@ -3,7 +3,7 @@
 import json
 import os
 import subprocess
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from driver import log
@@ -14,10 +14,20 @@ REVIEW = "review"
 COMPATIBLE = "compatible"
 
 _CLASSES = (BREAKING, REVIEW, COMPATIBLE)
+_TEXTS = {"name", "rule", "class", "old", "new", "detail"}
+_POSITIONS = {"old_position", "new_position"}
 _WITHHELD_VARIABLES = ("ACTIONS_", "GH_", "GITHUB_", "INPUT_")
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True)
+class Position:
+    """A line of a file, whose path is relative to the tree's root."""
+
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
 class Row:
     """One difference between two trees.
 
@@ -31,6 +41,8 @@ class Row:
     old: str
     new: str
     detail: str
+    old_position: Position | None = None
+    new_position: Position | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -63,17 +75,45 @@ def _rows(output: bytes) -> list[Row]:
         raise CannotRun(f"the engine's output isn't JSON: {error}") from None
     if not isinstance(values, list):
         raise CannotRun("the engine's output isn't a JSON array of rows")
-    return sorted({_row(value) for value in values})
+    unique = {}
+    for row in sorted(map(_row, values), key=_order):
+        unique.setdefault(replace(row, old_position=None, new_position=None), row)
+    return list(unique.values())
+
+
+def _order(row: Row) -> tuple:
+    positions = (row.old_position, row.new_position)
+    return (
+        *(row.name, row.rule, row.classification, row.old, row.new, row.detail),
+        *((position.file, position.line) if position else ("", 0) for position in positions),
+    )
 
 
 def _row(value: object) -> Row:
-    names = {field.name for field in fields(Row)} - {"classification"} | {"class"}
-    if not isinstance(value, dict) or value.keys() != names:
-        raise CannotRun(f"an engine row must have exactly the keys {', '.join(sorted(names))}: {value!r}")
-    if not all(isinstance(item, str) for item in value.values()):
-        raise CannotRun(f"every value in an engine row must be a string: {value!r}")
+    if not isinstance(value, dict) or not _TEXTS <= value.keys() <= _TEXTS | _POSITIONS:
+        raise CannotRun(
+            f"an engine row must have the keys {', '.join(sorted(_TEXTS))}, "
+            f"and no others but {' and '.join(sorted(_POSITIONS))}: {value!r}"
+        )
+    if not all(isinstance(value[name], str) for name in _TEXTS):
+        raise CannotRun(f"a value in an engine row must be a string: {value!r}")
     if not value["name"] or not value["rule"]:
         raise CannotRun(f"an engine row needs a name and a rule: {value!r}")
     if value["class"] not in _CLASSES:
         raise CannotRun(f"an engine row's class must be one of {', '.join(_CLASSES)}: {value!r}")
-    return Row(classification=value["class"], **{name: value[name] for name in names - {"class"}})
+    texts = {name: value[name] for name in _TEXTS - {"class"}}
+    positions = {name: _position(value[name]) for name in _POSITIONS & value.keys()}
+    return Row(classification=value["class"], **texts, **positions)
+
+
+def _position(value: object) -> Position | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict) or value.keys() != {"file", "line"}:
+        raise CannotRun(f"a position in an engine row must have exactly the keys file and line: {value!r}")
+    file, line = value["file"], value["line"]
+    if type(line) is not int or line < 1:
+        raise CannotRun(f"a line in an engine row must be a whole number from 1: {value!r}")
+    if not isinstance(file, str) or any(part in ("", ".", "..") for part in file.split("/")):
+        raise CannotRun(f"a file in an engine row must be a path inside the tree: {value!r}")
+    return Position(file, line)

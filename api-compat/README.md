@@ -21,6 +21,7 @@ python3 path/to/api-compat/compare.py --from v4.1.0 --to HEAD --baseline v4.1.0 
 | `--fail-on-breaking` | Exit 1 when there is a breaking row. |
 | `--acknowledged` | A maintainer accepted the breaking rows, so they don't fail the run. |
 | `--summary`, `--json` | Files to write the report and the rows to. |
+| `--annotations` | Print a GitHub annotation for each breaking and review row. |
 
 | Exit code | When |
 | --- | --- |
@@ -91,6 +92,8 @@ Under `pull_request_target` the checkout holds the default branch. The config, t
 | GitHub's test merge joins its latest commit to the current tip of its base branch | The merge's first parent | The test merge |
 | It has conflicts, or the test merge is of an older commit, an older base or another base branch | The merge base | The latest commit |
 
+The action annotates each breaking and review row at its line on the new side. A removed declaration points at its old line and names the old commit. If the engine gives no position on that side, the annotation has no line. A breaking row that fails the run is an error, and every other annotation is a warning. GitHub shows only the first ten errors and the first ten warnings of a step, so breaking rows come first and the summary has them all.
+
 The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
 
 For a release, set `release-line`. The action compares the checked-out commit, so check out the commit being published, with `fetch-depth: 0`:
@@ -133,7 +136,7 @@ An engine must:
 - Never execute anything in either tree, and never write to one. A pull request controls what is in them.
 - Print the same rows for the same trees. The driver sorts them.
 
-Every row has these keys, and each value is a string:
+Every row has these keys. Each value is a string, except for the two positions:
 
 | Key | Meaning |
 | --- | --- |
@@ -143,6 +146,10 @@ Every row has these keys, and each value is a string:
 | `old` | The declaration on the old side, or empty if the name isn't declared there. |
 | `new` | The declaration on the new side, or empty if the name isn't declared there. |
 | `detail` | One sentence for the reader, or empty. |
+| `old_position` | Optional. Where the old side declares the name, or null. |
+| `new_position` | Optional. Where the new side declares the name, or null. |
+
+A position is an object with `file`, a path relative to the root of the tree with `/` between its parts, and `line`, counted from 1. It isn't part of what identifies a row, so rows that differ only in position count as one. A declaration that only moved must give no row.
 
 ```json
 [
@@ -152,7 +159,9 @@ Every row has these keys, and each value is a string:
     "class": "breaking",
     "old": "def get(self, id: str) -> Item",
     "new": "",
-    "detail": ""
+    "detail": "",
+    "old_position": {"file": "src/client.py", "line": 42},
+    "new_position": null
   }
 ]
 ```
@@ -163,7 +172,7 @@ Every row has these keys, and each value is a string:
 | `review` | It might, depending on use, or the engine can't tell. |
 | `compatible` | Neither. |
 
-A row with a missing or unknown key, an empty `name` or `rule`, or any other `class` ends the run with exit 2. So does output that isn't a JSON array.
+A row with a missing or unknown key, an empty `name` or `rule`, any other `class` or a position outside the tree ends the run with exit 2. So does output that isn't a JSON array.
 
 The driver may run the engine more than once, on different pairs of trees. It removes variables that start with `ACTIONS_`, `GH_`, `GITHUB_` or `INPUT_` from the engine's environment.
 

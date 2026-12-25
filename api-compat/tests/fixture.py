@@ -100,7 +100,7 @@ class RepositoryTest(unittest.TestCase):
             capture_output=True,
         )
         self.log = result.stderr.decode()
-        self.assertEqual(result.stdout, b"")
+        self.annotations = result.stdout.decode().splitlines()
         return result.returncode
 
     def rows(self):

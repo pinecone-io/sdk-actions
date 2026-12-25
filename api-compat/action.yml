@@ -59,7 +59,7 @@ runs:
       run: |
         set -euo pipefail
         mkdir -p "$(dirname "${ROWS}")"
-        args=("--summary=${GITHUB_STEP_SUMMARY}" "--json=${ROWS}")
+        args=(--annotations "--summary=${GITHUB_STEP_SUMMARY}" "--json=${ROWS}")
         if [ -n "${RELEASE_LINE}" ]; then
           args+=(--release "--line=${RELEASE_LINE}" "--to=HEAD")
           if [ "${RELEASE_VERSION}" != none ]; then args+=("--release-version=${RELEASE_VERSION}"); fi
