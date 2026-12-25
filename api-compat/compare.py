@@ -31,7 +31,7 @@ def main(arguments: list[str]) -> int:
             options.json.unlink(missing_ok=True)
         return _run(options)
 
-    return guard(compare, options.summary)
+    return guard(compare, options.summary, options.json)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -112,7 +112,9 @@ def _print_rows(comparison: Comparison) -> None:
     for row in comparison.rows:
         if row.classification != COMPATIBLE:
             log.say(f"{row.classification}: {' '.join(row.name.split())} ({' '.join(row.rule.split())})")
-    dropped = "" if comparison.never_released is None else f", {comparison.never_released} dropped as never released"
+    dropped = ""
+    if comparison.dropped is not None:
+        dropped = f", {comparison.dropped} dropped because the name doesn't differ from the baseline"
     log.say(f"{len(comparison.rows)} rows{dropped}")
 
 

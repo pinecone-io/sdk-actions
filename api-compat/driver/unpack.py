@@ -12,7 +12,8 @@ from driver.errors import CannotRun
 def unpack(stream: BinaryIO, destination: Path) -> None:
     """Fill `destination`, an empty directory, from a tar stream.
 
-    Refuses any path or symlink that leaves `destination`. No file is executable.
+    Reads the stream to its end. Refuses any path or symlink that leaves
+    `destination`. No file is executable.
     """
     links = []
     with tarfile.open(fileobj=stream, mode="r|") as archive:
@@ -28,6 +29,8 @@ def unpack(stream: BinaryIO, destination: Path) -> None:
                 links.append((path, member.linkname))
             else:
                 raise CannotRun(f"{member.name} isn't a file, a directory or a symlink")
+    while stream.read(tarfile.RECORDSIZE):
+        pass
 
     # Links come last, so that no file is written through one.
     for path, target in links:

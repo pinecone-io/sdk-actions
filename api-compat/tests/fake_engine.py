@@ -2,8 +2,9 @@
 """A tiny engine for the tests.
 
 A tree's API is its api.txt, one `name: declaration` per line. A declaration
-that starts with `?` changes as a review row. `!` anywhere means the tree
-doesn't compile.
+that starts with `?` changes as a review row. Gaining a default (`=`) is
+compatible, and losing one or losing an alternative (`|`) is breaking. `!`
+anywhere means the tree doesn't compile.
 """
 
 import json
@@ -27,6 +28,12 @@ def rows(old, new):
             rule, kind = "added", "compatible"
         elif not after:
             rule, kind = "removed", "breaking"
+        elif "|" in before and "|" not in after:
+            rule, kind = "changed", "breaking"
+        elif "=" in after:
+            rule, kind = "changed", "compatible"
+        elif "=" in before:
+            rule, kind = "now-required", "breaking"
         else:
             rule, kind = "changed", "review" if before.startswith("?") else "breaking"
         yield {"name": name, "rule": rule, "class": kind, "old": before, "new": after, "detail": f"{name} {rule}"}

@@ -30,8 +30,9 @@ _NEUTRAL_ATTRIBUTES = "* -export-ignore -export-subst -filter -ident -text -eol 
 class Repository:
     """The repo being checked, with the release tags of its publishing repository.
 
-    Everything fetched goes to a scratch repository that borrows the clone's
-    objects, so the clone and its refs never change.
+    Tags are fetched to a repository of their own, which shares nothing with the
+    clone. Exports run in a scratch repository that borrows the objects of both,
+    so the clone and its refs never change.
     """
 
     def __init__(self, root: Path, publishing_repository: str, scratch: Path, with_history: bool = False):
@@ -41,9 +42,12 @@ class Repository:
         self.root = root
         self._publishing_url = f"https://github.com/{publishing_repository}.git"
         self._scratch = scratch
-        git(root, "init", "--quiet", "--bare", str(scratch))
+        self._releases = scratch.with_name("releases.git")
+        for repository in (self._releases, scratch):
+            git(root, "init", "--quiet", "--bare", str(repository))
         objects = git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects")
-        (scratch / "objects/info/alternates").write_text(objects + "\n", encoding="utf-8")
+        alternates = f"{objects}\n{self._releases.absolute() / 'objects'}\n"
+        (scratch / "objects/info/alternates").write_text(alternates, encoding="utf-8")
         (scratch / "info").mkdir(exist_ok=True)
         (scratch / "info/attributes").write_text(_NEUTRAL_ATTRIBUTES, encoding="utf-8")
 
@@ -66,8 +70,8 @@ class Repository:
         if tag not in self.release_tags:
             raise CannotRun(f"{self._publishing_url} has no tag {tag}")
         ref = f"refs/tags/{tag}"
-        git(self._scratch, "fetch", "--quiet", "--no-tags", *self._depth, self._publishing_url, f"+{ref}:{ref}")
-        return git(self._scratch, "rev-parse", "--verify", f"{ref}^{{commit}}")
+        git(self._releases, "fetch", "--quiet", "--no-tags", *self._depth, self._publishing_url, f"+{ref}:{ref}")
+        return git(self._releases, "rev-parse", "--verify", f"{ref}^{{commit}}")
 
     def history(self, baseline: str, commit: str) -> tuple[str | None, list[Commit]]:
         """The first-parent commits since `commit` left the baseline's history, oldest first.
