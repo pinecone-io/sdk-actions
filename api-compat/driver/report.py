@@ -15,8 +15,8 @@ NEVER_SEEN = (
     "Which errors a method raises, returns or throws, unless its signature says so.",
 )
 
-# GitHub refuses a job summary over 1 MiB, and the text around the tables needs room too.
-_TABLES_LIMIT = 900_000
+# GitHub refuses a job summary over 1 MiB, and the text around the tables or the reason needs room too.
+_BODY_LIMIT = 900_000
 _CELL_LIMIT = 300
 _MARKUP = frozenset("&<>|`*_[]~\\#$@:!")
 
@@ -51,11 +51,18 @@ def markdown(comparison: Comparison, judgment: Judgment, cannot_see: tuple[str, 
 
 
 def could_not_run(reason: str) -> str:
-    text = "\n".join(_plain(line) for line in reason.splitlines() if line.strip())
+    lines, room, rest = [], _BODY_LIMIT, ""
+    for line in filter(str.strip, reason.splitlines()):
+        text = _plain(line)
+        room -= len(text.encode()) + 1
+        if room < 0:
+            rest = "\nThe rest doesn't fit here. The log has all of it.\n"
+            break
+        lines.append(text)
     return (
         "## API compatibility\n\n"
         "**The comparison couldn't run, so it says nothing about this change.**\n\n"
-        f"<pre>{text}</pre>\n"
+        "<pre>" + "\n".join(lines) + f"</pre>\n{rest}"
     )
 
 
@@ -85,7 +92,7 @@ def _dropped(count: int) -> str:
 class _Tables:
     def __init__(self) -> None:
         self.lines: list[str] = []
-        self._room = _TABLES_LIMIT
+        self._room = _BODY_LIMIT
 
     def add(self, title: str, rows: Sequence[Row]) -> None:
         self.lines += [f"### {title} ({len(rows)})", ""]

@@ -38,6 +38,11 @@ def main(arguments: list[str]) -> int:
         reason = f"this is a bug in the driver\n{traceback.format_exc()}"
     log.say(f"the comparison couldn't run: {reason}")
     try:
+        if options.json:
+            options.json.unlink(missing_ok=True)
+    except OSError as error:
+        log.say(f"can't remove the JSON: {error}")
+    try:
         if options.summary:
             options.summary.write_text(report.could_not_run(reason), encoding="utf-8")
     except OSError as error:

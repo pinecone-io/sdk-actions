@@ -19,7 +19,11 @@ _WITHHELD_VARIABLES = ("ACTIONS_", "GH_", "GITHUB_", "INPUT_")
 
 @dataclass(frozen=True, order=True)
 class Row:
-    """One difference between two trees. `name` and `rule` identify it."""
+    """One difference between two trees.
+
+    `name` is what changed, and is the same whichever trees are compared. `rule`
+    is the kind of edit, so it depends on the old tree.
+    """
 
     name: str
     rule: str
@@ -27,10 +31,6 @@ class Row:
     old: str
     new: str
     detail: str
-
-    @property
-    def key(self) -> tuple[str, str]:
-        return self.name, self.rule
 
 
 def run(command: tuple[str, ...], root: Path, old: Path, new: Path) -> list[Row]:
