@@ -86,8 +86,8 @@ Under `pull_request_target` the checkout holds the default branch. The config, t
 
 | Pull request | Old side | New side |
 | --- | --- | --- |
-| GitHub's test merge holds its latest commit | The merge's first parent | The test merge |
-| It has conflicts, or the test merge is of an older commit | The merge base | The latest commit |
+| GitHub's test merge joins its latest commit to the current tip of its base branch | The merge's first parent | The test merge |
+| It has conflicts, or the test merge is of an older commit, an older base or another base branch | The merge base | The latest commit |
 
 The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
 

@@ -69,6 +69,7 @@ class PullRequestRevisions(RepositoryTest):
 
 class Sides(PullRequestRevisions):
     def test_current_test_merge(self):
+        self.git("update-ref", "refs/heads/main", self.base, repository=self.host)
         merge = self.merge_into(self.base, self.proposed)
         outputs = self.outputs()
         self.assertEqual((outputs["old"], outputs["new"]), (self.base, merge), self.log)
@@ -87,8 +88,19 @@ class Sides(PullRequestRevisions):
         outputs = self.outputs()
         self.assertEqual((outputs["old"], outputs["new"]), (self.base, self.proposed), self.log)
 
-    def test_full_clone_stays_full(self):
+    def test_test_merge_of_an_older_base(self):
         self.merge_into(self.base, self.proposed)
+        outputs = self.outputs()
+        self.assertEqual((outputs["old"], outputs["new"]), (self.base, self.proposed), self.log)
+
+    def test_test_merge_of_another_base(self):
+        self.merge_into(self.tip, self.proposed)
+        self.git("update-ref", "refs/heads/release-4.x", self.base, repository=self.host)
+        outputs = self.outputs("release-4.x")
+        self.assertEqual((outputs["old"], outputs["new"]), (self.base, self.proposed), self.log)
+
+    def test_full_clone_stays_full(self):
+        self.merge_into(self.tip, self.proposed)
         self.git("fetch", "--quiet", "https://github.com/acme/host.git", "main")
         self.assertIn("old", self.outputs(checkout_depth=0), self.log)
         self.assertEqual(self.git("rev-parse", "--is-shallow-repository"), "false")
@@ -128,11 +140,29 @@ class ReleaseLine(unittest.TestCase):
             PullRequest.from_event({"repository": {}})
 
 
-class Credentials(unittest.TestCase):
-    def test_token_replaces_any_saved_header(self):
-        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1"}):
-            settings = _credentials("secret")
-        self.assertEqual(settings["GIT_CONFIG_COUNT"], "3")
-        self.assertEqual((settings["GIT_CONFIG_KEY_1"], settings["GIT_CONFIG_VALUE_1"]), ("http.extraHeader", ""))
-        scheme, encoded = settings["GIT_CONFIG_VALUE_2"].rsplit(" ", 1)
+class Credentials(RepositoryTest):
+    def setUp(self):
+        super().setUp()
+        self.saved = "AUTHORIZATION: basic saved"
+        self.git("config", "http.https://github.com/.extraheader", self.saved)
+        existing = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "test.existing", "GIT_CONFIG_VALUE_0": "kept"}
+        with mock.patch.dict(os.environ, existing):
+            self.environment |= existing | _credentials("https://github.com", "secret")
+
+    def test_token_replaces_the_header_a_checkout_saves(self):
+        url = "https://github.com/acme/host.git"
+        header = self.git("config", "--get-urlmatch", "http.extraheader", url)
+        scheme, encoded = header.rsplit(" ", 1)
         self.assertEqual((scheme, base64.b64decode(encoded)), ("AUTHORIZATION: basic", b"x-access-token:secret"))
+        sent = self.git("config", "--get-all", "http.https://github.com/.extraheader").split("\n")
+        self.assertEqual(sent, [self.saved, "", header])
+        self.assertEqual(self.git("config", "test.existing"), "kept")
+
+    def test_token_goes_to_no_other_host(self):
+        result = subprocess.run(
+            ["git", "config", "--get-urlmatch", "http.extraheader", "https://example.com/acme/host.git"],
+            cwd=self.clone,
+            env=self.environment,
+            capture_output=True,
+        )
+        self.assertEqual((result.returncode, result.stdout), (1, b""))

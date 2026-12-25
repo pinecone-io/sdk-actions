@@ -26,13 +26,15 @@ def main() -> int:
     root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     pull_request = PullRequest.from_event(event)
-    url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}.git"
 
     release_lines = lines.load(root)
     with tempfile.TemporaryDirectory() as temporary:
         published = Repository(root, config.load(root).publishing_repository, Path(temporary) / "scratch.git")
         baseline = lines.baseline(pull_request.line(release_lines), release_lines, published.release_tags)
-    old, new = Remote(root, url, os.environ.get("TOKEN", "")).sides(pull_request)
+    remote = Remote(
+        root, os.environ["GITHUB_SERVER_URL"], os.environ["GITHUB_REPOSITORY"], os.environ.get("TOKEN", "")
+    )
+    old, new = remote.sides(pull_request)
 
     outputs = {
         "old": old,
