@@ -139,7 +139,7 @@ Before ` :: ` is the probe's name: a method, then the situation in square bracke
 
 A malformed or duplicate line ends the run with exit 2. So does either of these names:
 
-- One with no space outside parentheses, such as `Client.get` or `fetch(List, String)`. An engine could print the same name, so add a situation: `Client.get [no arguments]`.
+- One that an engine could print, such as `Client.get` or `Map<K, V>.get`. A name must end in a situation, as `Client.get [no arguments]` does, or be two or more plain words with a number among them, such as `http 404`. A plain word has only letters, digits, hyphens and underscores.
 - One that contains ` - `, which ends a name in an accepted-breaks file.
 
 | Old line compared with the new one | Class |
@@ -160,7 +160,7 @@ These rows sit in the same tables as the engine's. Their rule starts with `error
 | `error-contract/removed` | The line is gone. |
 | `error-contract/added` | The line is new. |
 
-To tell that a method is gone, the driver looks for a row with an `old` declaration and an empty `new` one. The row must name the method or what holds it, with or without a package in front. If two packages have a class of the same name, write the package in the probe's name too.
+Write a method exactly as the repo's engine prints it, package included. To tell that a method is gone, the driver looks for a `breaking` or `review` row with an `old` declaration and an empty `new` one, named after the method or what holds it. What holds a method is the part of its name before a `.` or a `#`: `widgets.Store` holds both `widgets.Store.fetch` and `widgets.Store#fetch(List)`. With another spelling, removing the method gives an extra breaking row for each of its deleted lines.
 
 A release from before the file existed gives a note in the report and no error rows.
 

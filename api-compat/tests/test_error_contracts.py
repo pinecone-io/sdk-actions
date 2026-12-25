@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from driver import error_contracts
-from driver.engine import BREAKING, Row
+from driver.engine import BREAKING, COMPATIBLE, REVIEW, Row
 from driver.errors import CannotRun
 from tests.fixture import RepositoryTest
 
@@ -18,8 +18,8 @@ class Compare(unittest.TestCase):
             Path(directory, "errors.txt").write_text(text)
             return error_contracts.load(Path(directory), "errors.txt")
 
-    def rows(self, old, new, removed=()):
-        engine_rows = [Row(name, "removed", BREAKING, "declaration", "", "") for name in removed]
+    def rows(self, old, new, removed=(), kind=BREAKING):
+        engine_rows = [Row(name, "removed", kind, "declaration", "", "") for name in removed]
         found = error_contracts.compare("errors.txt", self.load(old), self.load(new), engine_rows)
         return [(row.name, row.rule.removeprefix("error-contract/"), row.classification) for row in found]
 
@@ -47,13 +47,39 @@ class Compare(unittest.TestCase):
             with self.subTest(removed):
                 self.assertEqual(self.rows(GET, "", removed), expected)
 
-    def test_removed_method_covers_its_line(self):
-        for removed in ("Client.get", "widgets.Client.get", "Client", "widgets.Client"):
+    def test_removed_method_or_holder_covers_its_line(self):
+        cases = {
+            "Client.get [x]": ("Client.get", "Client"),
+            "widgets.Client.get [x]": ("widgets.Client.get", "widgets.Client"),
+            "Client.get(a.b.Id) [x]": ("Client.get(a.b.Id)", "Client"),
+            "widgets.Store#fetch(List) [null arguments]": ("widgets.Store#fetch(List)", "widgets.Store"),
+            "Client.pair(x: [a, b]) [x]": ("Client.pair(x: [a, b])",),
+            "NewClient [no key]": ("NewClient",),
+        }
+        for probe, names in cases.items():
+            for removed in names:
+                for kind in (BREAKING, REVIEW):
+                    with self.subTest(probe, removed=removed, kind=kind):
+                        self.assertEqual(self.rows(f"{probe} :: Error\n", "", [removed], kind), [])
+
+    def test_another_removed_name_does_not_cover_a_line(self):
+        cases = {
+            "Index.query [x]": ("Pinecone.Index",),
+            "Client.get [x]": ("widgets.Client.get", "widgets.Client"),
+            "Client.get(a.b.Id) [x]": ("Client.get(a.b.Name)", "Client.get(a", "Client.get(a.b"),
+            "widgets.Store#fetch(List) [null arguments]": ("widgets.Sto", "widgets.Other", "widgets.Store#fetch"),
+            "NewClient [no key]": ("widgets.NewClient",),
+        }
+        for probe, names in cases.items():
+            for removed in names:
+                with self.subTest(probe, removed=removed):
+                    self.assertEqual(self.rows(f"{probe} :: Error\n", "", [removed]), [(probe, "removed", "breaking")])
+
+    def test_compatible_removal_does_not_cover_a_line(self):
+        for removed in ("Client.get", "Client"):
             with self.subTest(removed):
-                self.assertEqual(self.rows(GET, "", [removed]), [])
-        overload = "Client.get(a.b.Id) [null arguments] :: Error\n"
-        self.assertEqual(self.rows(overload, "", ["Client.get(a.b.Id)"]), [])
-        self.assertEqual(len(self.rows(overload, "", ["Client.get(a.b.Name)"])), 1)
+                expected = [("Client.get [no arguments]", "removed", "breaking")]
+                self.assertEqual(self.rows(GET, "", [removed], COMPATIBLE), expected)
 
     def test_deleted_line_that_names_no_method_is_always_breaking(self):
         self.assertEqual(self.rows(STATUS, "", ["Client.get"]), [("http 404", "removed", "breaking")])
@@ -71,15 +97,25 @@ class Compare(unittest.TestCase):
             self.load(GET + GET)
 
     def test_name_an_engine_could_print_cannot_run(self):
-        for name in ("Client.get", "fetch(List, String)", "fetch((a, b) => c, d)"):
+        for name in (
+            "Client.get",
+            "fetch(List, String)",
+            "fetch((a, b) => c, d)",
+            "Map<K, V>.get",
+            "Store<K, V>#put(K, V)",
+            "type Client struct",
+            "Client.get [404] -",
+            "Client.get [ ]",
+            "404",
+        ):
             with self.subTest(name), self.assertRaisesRegex(CannotRun, "add a situation in square brackets"):
                 self.load(f"{name} :: Error\n")
-        for name in ("Client.get [no arguments]", "http 404", "fetch(List, String) [null]"):
+        for name in ("Client.get [no arguments]", "http 404", "Store.put(Map<K, V>) [null arguments]"):
             with self.subTest(name):
                 self.assertEqual(list(self.load(f"{name} :: Error\n")), [name])
 
     def test_name_that_no_accepted_entry_can_spell_cannot_run(self):
-        for name in ("Client.get [404 - empty body]", "Client.get [404] -"):
+        for name in ("Client.get [404 - empty body]", "http 404 -"):
             with self.subTest(name), self.assertRaisesRegex(CannotRun, "accepted-breaks file"):
                 self.load(f"{name} :: Error\n")
         self.assertEqual(self.load("  # Client.get [x] :: Error\n"), {})
