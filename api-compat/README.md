@@ -49,9 +49,9 @@ The baseline is the line's highest `vX.Y.Z` tag in the publishing repository. Pr
 | `--release-version` | The version being published. With the baseline's major version, a breaking row fails the run unless it is accepted. With a higher one, breaking rows pass and are listed for the migration guide. Leave it out to report only. |
 | `--accepted` | The accepted breaks, one `name - reason` per line. A line that starts with `#` is a comment. An entry that matches no row fails the run, so empty the file after each release. |
 
-Each row names the first commit on the line's first-parent history that introduced it. A row reads `unattributed` when it was there before that history starts, or when the commit before it couldn't be compared.
+Each row names the first commit on the line's first-parent history that introduced it: the row is there at that commit and wasn't at the one before. A row reads `unattributed` when no commit is known to have introduced it. Either it was there before that history starts and never went away, or it first showed up right after a commit that couldn't be compared and never went away and came back.
 
-Finding those commits needs the full history, so check out with `fetch-depth: 0`. It runs the engine once per commit until every row is explained.
+Finding those commits needs a full clone with its files, so check out with `fetch-depth: 0` and no `filter`. It runs the engine once per commit until every row is explained. A row that was already there before the history starts makes it check every commit.
 
 ## Use it in a workflow
 
@@ -135,8 +135,8 @@ Every row has these keys, and each value is a string:
 
 | Key | Meaning |
 | --- | --- |
-| `name` | The public name that changed, such as `Client.get`. The driver matches rows by name, so spell it the same for every pair of trees. |
-| `rule` | The kind of change, such as `removed`. |
+| `name` | The public name that changed, such as `Client.get`. The driver matches rows to the baseline and to accepted entries by name, so spell it the same for every pair of trees. |
+| `rule` | The kind of change, such as `removed`. `--release` finds a row's commit by `name` and `rule` together. |
 | `class` | `breaking`, `review` or `compatible`. |
 | `old` | The declaration on the old side, or empty if the name isn't declared there. |
 | `new` | The declaration on the new side, or empty if the name isn't declared there. |
@@ -188,7 +188,7 @@ Each revision is exported with `git archive` into an empty temporary directory:
 
 Fetched objects go to a temporary repository, so your clone and its tags don't change.
 
-A shallow or partial clone works. A revision that isn't a published tag is read from the clone alone, so the clone must already have its files.
+A shallow or partial clone works when comparing the two sides of a change. `--release` needs a full clone with its files: a shallow clone ends the run with exit 2, and in a partial clone a commit whose files are missing can't be compared. A revision that isn't a published tag is read from the clone alone, so the clone must already have its files.
 
 ## Test
 

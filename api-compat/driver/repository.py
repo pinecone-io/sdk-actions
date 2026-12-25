@@ -106,12 +106,10 @@ class Repository:
 
 def git(directory: Path, *arguments: str, extra_environment: Mapping[str, str] = {}) -> str:
     environment = _environment() | extra_environment
-    result = subprocess.run(
-        ["git", *arguments], cwd=directory, env=environment, capture_output=True, text=True, errors="replace"
-    )
+    result = subprocess.run(["git", *arguments], cwd=directory, env=environment, capture_output=True)
     if result.returncode:
-        raise CannotRun(f"git {arguments[0]} failed: {result.stderr.strip()}")
-    return result.stdout.strip()
+        raise CannotRun(f"git {arguments[0]} failed: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout.decode(errors="replace").strip()
 
 
 def _environment() -> dict[str, str]:
