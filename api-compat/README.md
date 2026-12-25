@@ -92,7 +92,7 @@ Under `pull_request_target` the checkout holds the default branch. The config, t
 | GitHub's test merge joins its latest commit to the current tip of its base branch | The merge's first parent | The test merge |
 | It has conflicts, or the test merge is of an older commit, an older base or another base branch | The merge base | The latest commit |
 
-The action annotates each breaking and review row at its line on the new side. A removed declaration points at its old line and names the old commit. A row without a position is annotated without a line. A breaking row that fails the run is an error, and every other annotation is a warning. GitHub shows only the first ten errors and the first ten warnings of a step, so breaking rows come first and the summary has them all.
+The action annotates each breaking and review row at its line on the new side. A removed declaration points at its old line and names the old commit. If the engine gives no position on that side, the annotation has no line. A breaking row that fails the run is an error, and every other annotation is a warning. GitHub shows only the first ten errors and the first ten warnings of a step, so breaking rows come first and the summary has them all.
 
 The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
 
