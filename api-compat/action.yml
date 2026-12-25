@@ -13,14 +13,10 @@ inputs:
     default: "false"
   release-line:
     description: >-
-      A release line, such as 4.x. Compares the line with its last release
-      instead of comparing a pull request. Needs a checkout with full history.
+      A release line, such as 4.x. Compares the checked-out commit with the
+      line's last release instead of comparing a pull request. Needs a checkout with full history.
     required: false
     default: ""
-  release-to:
-    description: The revision being released. Used with release-line.
-    required: false
-    default: HEAD
   release-version:
     description: >-
       The version being published, as X.Y.Z. Used with release-line. Leave it
@@ -58,7 +54,6 @@ runs:
         ACKNOWLEDGED: ${{ steps.pull-request.outputs.acknowledged }}
         FAIL_ON_BREAKING: ${{ inputs.fail-on-breaking }}
         RELEASE_LINE: ${{ inputs.release-line }}
-        RELEASE_TO: ${{ inputs.release-to }}
         RELEASE_VERSION: ${{ inputs.release-version }}
         ACCEPTED: ${{ inputs.accepted }}
       run: |
@@ -66,7 +61,7 @@ runs:
         mkdir -p "$(dirname "${ROWS}")"
         args=("--summary=${GITHUB_STEP_SUMMARY}" "--json=${ROWS}")
         if [ -n "${RELEASE_LINE}" ]; then
-          args+=(--release "--line=${RELEASE_LINE}" "--to=${RELEASE_TO}")
+          args+=(--release "--line=${RELEASE_LINE}" "--to=HEAD")
           if [ "${RELEASE_VERSION}" != none ]; then args+=("--release-version=${RELEASE_VERSION}"); fi
           if [ -n "${ACCEPTED}" ]; then args+=("--accepted=${ACCEPTED}"); fi
         else

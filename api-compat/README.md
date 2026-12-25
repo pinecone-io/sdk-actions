@@ -91,7 +91,7 @@ Under `pull_request_target` the checkout holds the default branch. The config, t
 
 The baseline comes from the release line whose `branch` is the pull request's base. If no line has that branch, the default branch's line is used. The `breaking-change` label acknowledges the breaking rows.
 
-For a release, set `release-line` and check out with `fetch-depth: 0`:
+For a release, set `release-line`. The action compares the checked-out commit, so check out the commit being published, with `fetch-depth: 0`:
 
 ```yaml
       - uses: pinecone-io/sdk-actions/api-compat@<full sha>
