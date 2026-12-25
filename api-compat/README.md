@@ -55,7 +55,7 @@ Finding those commits needs a full clone with its files, so check out with `fetc
 
 ## Use it in a workflow
 
-The composite action finds a pull request's commits and baseline, runs the comparison, writes the report to the job summary and uploads the rows as `api-compat-<number>`.
+The composite action finds a pull request's commits and baseline, runs the comparison, writes the report to the job summary and uploads the rows as `api-compat-<number>`. [`action.yml`](action.yml) describes the inputs.
 
 ```yaml
 name: api-compat
@@ -81,6 +81,8 @@ jobs:
         with:
           fail-on-breaking: true
 ```
+
+Without `fail-on-breaking`, the action only reports breaking rows.
 
 Under `pull_request_target` the checkout holds the default branch. The config, the engine and its rules therefore come from there, and a pull request can't change the check that judges it. Never check out the pull request in this job. The action fetches its commits as git objects and doesn't check them out.
 
